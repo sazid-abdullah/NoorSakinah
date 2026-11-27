@@ -5,3 +5,6 @@
 - Created `index.html` and `css/style.css` with Cream Light (`:root`) and Midnight Emerald (`[data-theme="dark"]`) CSS tokens.
 - Added minimal `src/main.tsx`, `src/App.tsx`, and smoke test `src/tests/app.test.tsx`.
 - Added `GEMINI.md` invariants and `vault/` architecture memory (`system-map.md`, `decisions-and-bugs.md`, `changelog.md`).
+
+## Step 2A — Config Fixes, Bilingual i18n, and Preferences Store (2026-11-28)
+- Set `base: './'` and `setupFiles: ['./src/tests/setup.ts']` in `vite.config.ts` with Testing Library `cleanup()` in `src/tests/setup.ts`; added `src/i18n/translations.ts` (`en`/`bn` with English fallback) and `src/store/preferences.tsx` (`PreferencesProvider` with `localStorage` persistence and DOM sync), verified by `src/tests/preferences.test.tsx`.
