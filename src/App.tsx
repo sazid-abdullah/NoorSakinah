@@ -1,12 +1,269 @@
-export function App() {
+import { useCallback, useEffect, useState } from 'react';
+import { t, type TranslationKey } from './i18n/translations';
+import { usePreferences } from './store/preferences';
+
+export type TabId = 'today' | 'quran' | 'hadith' | 'study' | 'settings';
+
+const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
+
+interface TabMeta {
+  id: TabId;
+  labelKey: TranslationKey;
+  descriptionKey: TranslationKey;
+}
+
+const TABS: readonly TabMeta[] = [
+  { id: 'today', labelKey: 'tabToday', descriptionKey: 'todayDescription' },
+  { id: 'quran', labelKey: 'tabQuran', descriptionKey: 'quranDescription' },
+  { id: 'hadith', labelKey: 'tabHadith', descriptionKey: 'hadithDescription' },
+  { id: 'study', labelKey: 'tabStudy', descriptionKey: 'studyDescription' },
+  { id: 'settings', labelKey: 'tabSettings', descriptionKey: 'settingsDescription' },
+];
+
+function parseTabFromHash(hash: string): TabId {
+  const cleaned = hash.replace(/^#\/?/, '').toLowerCase();
+  return (VALID_TABS as readonly string[]).includes(cleaned) ? (cleaned as TabId) : 'today';
+}
+
+function TabIcon({ tab }: { tab: TabId }) {
+  switch (tab) {
+    case 'today':
+      return (
+        <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+      );
+    case 'quran':
+      return (
+        <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H12v18H4.5A2.5 2.5 0 0 0 2 23V5.5Z" />
+          <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H12v18h7.5A2.5 2.5 0 0 1 22 23V5.5Z" />
+        </svg>
+      );
+    case 'hadith':
+      return (
+        <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <path d="M14 2v6h6M8 13h8M8 17h6" />
+        </svg>
+      );
+    case 'study':
+      return (
+        <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+        </svg>
+      );
+    case 'settings':
+      return (
+        <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
+  }
+}
+
+function ThemeIcon({ isDark }: { isDark: boolean }) {
+  if (isDark) {
+    return (
+      <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+      </svg>
+    );
+  }
   return (
-    <main className="app-shell">
-      <section className="app-card" aria-label="NoorSakinah">
-        <span className="app-badge">Foundation</span>
-        <h1 className="app-title">NoorSakinah</h1>
-        <p className="app-subtitle">App shell initialized and ready.</p>
-      </section>
-    </main>
+    <svg className="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
+  );
+}
+
+export function App() {
+  const { prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript } = usePreferences();
+  const [activeTab, setActiveTab] = useState<TabId>(() => parseTabFromHash(window.location.hash));
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveTab(parseTabFromHash(window.location.hash));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
+
+  const navigateToTab = useCallback((tab: TabId) => {
+    const nextHash = `#/${tab}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+    setActiveTab(tab);
+  }, []);
+
+  const currentTabMeta = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
+
+  return (
+    <div className="app-layout">
+      <header className="app-header">
+        <div className="header-inner">
+          <div className="brand">
+            <img
+              className="brand-logo"
+              src="./logo.png"
+              alt={t(prefs.lang, 'brandLogoAlt')}
+              width={38}
+              height={38}
+            />
+            <div className="brand-text">
+              <span className="brand-title">{t(prefs.lang, 'appName')}</span>
+              <span className="brand-tagline">{t(prefs.lang, 'appTagline')}</span>
+            </div>
+          </div>
+
+          <nav className="desktop-nav" aria-label={t(prefs.lang, 'primaryNavAria')}>
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className="desktop-tab-btn"
+                aria-current={activeTab === tab.id ? 'page' : undefined}
+                onClick={() => navigateToTab(tab.id)}
+              >
+                <TabIcon tab={tab.id} />
+                <span>{t(prefs.lang, tab.labelKey)}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="header-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t(prefs.lang, 'langToggleAria')}
+              onClick={toggleLang}
+            >
+              {prefs.lang === 'en' ? t(prefs.lang, 'langBn') : t(prefs.lang, 'langEn')}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t(prefs.lang, 'themeToggleAria')}
+              onClick={toggleTheme}
+            >
+              <ThemeIcon isDark={prefs.theme === 'dark'} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="main-content">
+        <section className="content-card" aria-labelledby="active-tab-title">
+          <div className="card-header">
+            <h1 id="active-tab-title" className="page-title">
+              {t(prefs.lang, currentTabMeta.labelKey)}
+            </h1>
+            <span className="status-badge">
+              <span className="status-dot" aria-hidden="true" />
+              {t(prefs.lang, 'offlineReady')}
+            </span>
+          </div>
+
+          <p className="page-description">{t(prefs.lang, currentTabMeta.descriptionKey)}</p>
+
+          {activeTab === 'settings' && (
+            <div className="settings-stack">
+              <div className="settings-group">
+                <span className="settings-label">{t(prefs.lang, 'themeLabel')}</span>
+                <div className="segmented-control" role="group" aria-label={t(prefs.lang, 'themeLabel')}>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={prefs.theme === 'light'}
+                    onClick={() => setTheme('light')}
+                  >
+                    {t(prefs.lang, 'themeLight')}
+                  </button>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={prefs.theme === 'dark'}
+                    onClick={() => setTheme('dark')}
+                  >
+                    {t(prefs.lang, 'themeDark')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-group">
+                <span className="settings-label">{t(prefs.lang, 'langLabel')}</span>
+                <div className="segmented-control" role="group" aria-label={t(prefs.lang, 'langLabel')}>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={prefs.lang === 'en'}
+                    onClick={() => setLang('en')}
+                  >
+                    {t(prefs.lang, 'langEn')}
+                  </button>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={prefs.lang === 'bn'}
+                    onClick={() => setLang('bn')}
+                  >
+                    {t(prefs.lang, 'langBn')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-group">
+                <span className="settings-label">{t(prefs.lang, 'scriptLabel')}</span>
+                <div className="segmented-control" role="group" aria-label={t(prefs.lang, 'scriptLabel')}>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={prefs.arabicScript === 'indopak'}
+                    onClick={() => setArabicScript('indopak')}
+                  >
+                    {t(prefs.lang, 'scriptIndopak')}
+                  </button>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={prefs.arabicScript === 'uthmani'}
+                    onClick={() => setArabicScript('uthmani')}
+                  >
+                    {t(prefs.lang, 'scriptUthmani')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="sync-card">
+                <span className="sync-card-title">{t(prefs.lang, 'syncStatusLabel')}</span>
+                <p className="sync-card-text">{t(prefs.lang, 'optionalSyncStatus')}</p>
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+
+      <nav className="bottom-nav" aria-label={t(prefs.lang, 'mobileNavAria')}>
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className="bottom-tab-btn"
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+            onClick={() => navigateToTab(tab.id)}
+          >
+            <TabIcon tab={tab.id} />
+            <span>{t(prefs.lang, tab.labelKey)}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
   );
 }
 

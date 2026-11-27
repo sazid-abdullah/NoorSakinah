@@ -1,19 +1,30 @@
 :root {
   --bg: #FAF5EB;
   --card: #FFFDF8;
+  --surface: #F3EBDC;
   --text: #082B22;
+  --text-muted: #3D5C53;
   --gold: #B88424;
+  --gold-soft: rgba(184, 132, 36, 0.14);
   --teal: #147A6E;
+  --teal-soft: rgba(20, 122, 110, 0.12);
   --border: rgba(8, 43, 34, 0.12);
   --shadow: 0 10px 30px rgba(8, 43, 34, 0.06);
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-bn: "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+  --font-ar: "Amiri", "Traditional Arabic", serif;
 }
 
 [data-theme="dark"] {
   --bg: #07251E;
   --card: #0C342A;
+  --surface: #051C16;
   --text: #F5EFE4;
+  --text-muted: #B8C7C0;
   --gold: #E2B04A;
+  --gold-soft: rgba(226, 176, 74, 0.16);
   --teal: #24A898;
+  --teal-soft: rgba(36, 168, 152, 0.16);
   --border: rgba(245, 239, 228, 0.14);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
@@ -30,54 +41,352 @@ body {
   padding: 0;
   background-color: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-ui);
   line-height: 1.5;
   min-height: 100%;
+  -webkit-font-smoothing: antialiased;
 }
 
-.app-shell {
+html[lang="bn"] body {
+  font-family: var(--font-bn);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.app-layout {
   min-height: 100vh;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
+  flex-direction: column;
   background-color: var(--bg);
   color: var(--text);
 }
 
-.app-card {
+/* Top Header */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background-color: var(--card);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+
+.header-inner {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.brand-logo {
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: 0.625rem;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand-title {
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.brand-tagline {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Desktop Pill Nav */
+.desktop-nav {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+}
+
+.desktop-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.desktop-tab-btn:hover {
+  color: var(--text);
+}
+
+.desktop-tab-btn[aria-current="page"] {
+  background-color: var(--card);
+  color: var(--teal);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--gold-soft);
+}
+
+/* Header Quick Actions */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.icon-btn:hover {
+  border-color: var(--gold);
+}
+
+/* Main Content */
+.main-content {
+  flex: 1;
   width: 100%;
-  max-width: 32rem;
-  padding: 2rem;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+.content-card {
   background-color: var(--card);
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 1.125rem;
+  padding: 1.5rem;
   box-shadow: var(--shadow);
-  text-align: center;
 }
 
-.app-badge {
-  display: inline-block;
-  padding: 0.25rem 0.75rem;
-  margin-bottom: 1rem;
-  border-radius: 9999px;
-  border: 1px solid var(--gold);
-  color: var(--gold);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
 }
 
-.app-title {
-  margin: 0 0 0.5rem;
-  font-size: 2rem;
+.page-title {
+  margin: 0;
+  font-size: 1.5rem;
   font-weight: 700;
   color: var(--text);
 }
 
-.app-subtitle {
+.page-description {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.975rem;
+  color: var(--text-muted);
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  background-color: var(--teal-soft);
+  border: 1px solid var(--teal);
   color: var(--teal);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  background-color: var(--teal);
+}
+
+/* Settings Layout */
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.settings-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.segment-btn {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.segment-btn:hover {
+  color: var(--text);
+}
+
+.segment-btn[aria-pressed="true"] {
+  background-color: var(--card);
+  color: var(--teal);
+  border-color: var(--gold);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.sync-card {
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--gold-soft);
+  border: 1px solid var(--gold);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sync-card-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sync-card-text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+/* Mobile Bottom Tab Bar */
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background-color: var(--card);
+  border-top: 1px solid var(--border);
+  padding: 0.375rem 0.25rem calc(0.375rem + env(safe-area-inset-bottom));
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06);
+}
+
+.bottom-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.35rem 0.25rem;
+  border: none;
+  border-radius: 0.625rem;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.bottom-tab-btn[aria-current="page"] {
+  color: var(--gold);
+  background-color: var(--gold-soft);
+}
+
+.tab-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+}
+
+@media (min-width: 768px) {
+  .desktop-nav {
+    display: flex;
+  }
+
+  .bottom-nav {
+    display: none;
+  }
+
+  .main-content {
+    padding: 2rem 1.5rem 3rem;
+  }
+
+  .content-card {
+    padding: 2rem;
+  }
 }

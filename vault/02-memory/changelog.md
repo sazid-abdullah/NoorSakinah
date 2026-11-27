@@ -8,3 +8,6 @@
 
 ## Step 2A — Config Fixes, Bilingual i18n, and Preferences Store (2026-11-28)
 - Set `base: './'` and `setupFiles: ['./src/tests/setup.ts']` in `vite.config.ts` with Testing Library `cleanup()` in `src/tests/setup.ts`; added `src/i18n/translations.ts` (`en`/`bn` with English fallback) and `src/store/preferences.tsx` (`PreferencesProvider` with `localStorage` persistence and DOM sync), verified by `src/tests/preferences.test.tsx`.
+
+## Step 2B — Responsive 5-Tab App Shell & Settings (2026-11-28)
+- Built the responsive 5-tab `App` shell (`today`, `quran`, `hadith`, `study`, `settings`) with hash routing, `./logo.png` header, quick `en`/`bn` and theme toggles, mobile bottom tab bar, and Settings controls in `src/App.tsx`, `css/style.css`, and `index.html`, wrapped in `PreferencesProvider` and verified by `src/tests/app.test.tsx`.

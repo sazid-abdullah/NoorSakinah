@@ -4,12 +4,16 @@
 NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/component testing and vanilla CSS theming.
 
 ## Current Structure
-- `index.html` — Root HTML document (`title: NoorSakinah`), loads `./css/style.css` and `/src/main.tsx`.
-- `css/style.css` — Vanilla CSS stylesheet defining `:root` (Cream Light) and `[data-theme="dark"]` (Midnight Emerald) design tokens and shell classes.
+- `index.html` — Root HTML document (`title: NoorSakinah`), favicon (`./logo.png`), non-blocking Google Fonts (`Amiri`, `Noto Sans Bengali`), loads `./css/style.css` and `/src/main.tsx`.
+- `css/style.css` — Vanilla CSS stylesheet defining `:root` (Cream Light) and `[data-theme="dark"]` (Midnight Emerald) tokens, font variables (`--font-ui`, `--font-bn`, `--font-ar`), responsive header/desktop pill nav, mobile bottom tab bar with safe-area padding, and Settings controls.
 - `public/` — Static assets (`logo.png`, `.gitkeep`).
-- `src/main.tsx` — React 19 `createRoot` entry point mounting `<App />`.
-- `src/App.tsx` — Minimal placeholder application shell using CSS token classes.
-- `src/tests/app.test.tsx` — Vitest + `@testing-library/react` smoke test for `<App />`.
-- `vite.config.ts` — Combined Vite and Vitest (`jsdom`) configuration.
+- `src/i18n/translations.ts` — Bilingual (`en` / `bn`) dictionary and `t(lang, key)` helper with English fallback.
+- `src/store/preferences.tsx` — `PreferencesProvider` and `usePreferences()` managing `theme`, `lang`, and `arabicScript` in `localStorage` (`noorsakinah_prefs_v1`) and syncing `data-theme` and `lang` on `<html>`.
+- `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>`.
+- `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with hash routing (`#/...`), brand header, quick toggles, inline SVG icons, and Settings controls.
+- `src/tests/setup.ts` — Vitest + `@testing-library/react` `cleanup()` setup.
+- `src/tests/app.test.tsx` — Component tests for 5-tab navigation, hash routing, language/theme toggles, and Settings controls.
+- `src/tests/preferences.test.tsx` — Unit/component tests for `i18n` fallback and `PreferencesProvider` persistence/sanitization.
+- `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).
 - `GEMINI.md` — Locked engineering invariants and verification gate.

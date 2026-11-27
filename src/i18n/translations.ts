@@ -26,6 +26,10 @@ const en = {
   settingsDescription: 'Manage theme, language, Arabic script, and optional sync preferences.',
   offlineReady: 'Offline ready',
   optionalSyncStatus: 'Sync is optional — works locally without signing in',
+  brandLogoAlt: 'NoorSakinah emblem',
+  primaryNavAria: 'Primary navigation',
+  mobileNavAria: 'Bottom navigation',
+  syncStatusLabel: 'Offline & Sync',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -60,6 +64,10 @@ export const TRANSLATIONS: Record<Lang, Partial<Record<TranslationKey, string>>>
     settingsDescription: 'থিম, ভাষা, আরবি লিপি এবং ঐচ্ছিক সিঙ্ক পছন্দসমূহ পরিচালনা করুন।',
     offlineReady: 'অফলাইন ব্যবহারের জন্য প্রস্তুত',
     optionalSyncStatus: 'সিঙ্ক ঐচ্ছিক — লগইন ছাড়াই স্থানীয়ভাবে কাজ করে',
+    brandLogoAlt: 'নূরসাকিনাহ প্রতীক',
+    primaryNavAria: 'প্রধান নেভিগেশন',
+    mobileNavAria: 'নিচের নেভিগেশন',
+    syncStatusLabel: 'অফলাইন ও সিঙ্ক',
   },
 };
 
