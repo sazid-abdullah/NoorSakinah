@@ -11,3 +11,6 @@
 
 ## Step 2B — Responsive 5-Tab App Shell & Settings (2026-11-28)
 - Built the responsive 5-tab `App` shell (`today`, `quran`, `hadith`, `study`, `settings`) with hash routing, `./logo.png` header, quick `en`/`bn` and theme toggles, mobile bottom tab bar, and Settings controls in `src/App.tsx`, `css/style.css`, and `index.html`, wrapped in `PreferencesProvider` and verified by `src/tests/app.test.tsx`.
+
+## Step 3A — SHA-256 Integrity Verifier & IndexedDB Offline Pack Store (2026-11-28)
+- Added `src/services/integrity.ts` (Web Crypto SHA-256 verification) and `src/services/offlineDb.ts` (zero-runtime-dependency IndexedDB pack store `noorsakinah_offline_v1`), verified by `src/tests/offlineStorage.test.ts` with `fake-indexeddb`.
