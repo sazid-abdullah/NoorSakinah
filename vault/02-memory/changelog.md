@@ -17,3 +17,6 @@
 
 ## Step 3B — Content Pack Registry & Verified Quran/Tafsir API Service (2026-11-28)
 - Added `src/services/contentRegistry.ts` (`TRANSLATION_EDITIONS`, `TAFSIR_EDITIONS`, URL/packId builders, `stripHtmlToSafeText`) and `src/services/quranApi.ts` (cache-first, SHA-256-verified `fetchSurahList`, `fetchSurahVerses`, `fetchSurahTafsir`), verified by `src/tests/quranApi.test.ts`.
+
+## Step 4A — Bookmarks Store & Bilingual QuranView (2026-11-28)
+- Added `src/store/bookmarks.tsx` (`BookmarksProvider`, `useBookmarks`, `noorsakinah_reading_v1`), `src/views/QuranView.tsx` (searchable Surah list + Indo-Pak/Uthmani & `bn`/`en` Ayah reader with bookmarking and `onOpenTafsir` hook), and `en`/`bn` keys in `src/i18n/translations.ts`, verified by `src/tests/quranView.test.tsx`.

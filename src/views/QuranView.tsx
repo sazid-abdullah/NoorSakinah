@@ -1,0 +1,338 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { t } from '../i18n/translations';
+import {
+  fetchSurahList,
+  fetchSurahVerses,
+  type AyahItem,
+  type SurahMeta,
+} from '../services/quranApi';
+import { useBookmarks } from '../store/bookmarks';
+import { usePreferences } from '../store/preferences';
+
+export interface QuranViewProps {
+  selectedSurah?: number | null;
+  onSelectSurah?: (surah: number | null) => void;
+  onOpenTafsir?: (surah: number, ayah: number, surahName: string) => void;
+  fetchImpl?: typeof fetch;
+}
+
+export function QuranView({
+  selectedSurah,
+  onSelectSurah,
+  onOpenTafsir,
+  fetchImpl,
+}: QuranViewProps) {
+  const { prefs } = usePreferences();
+  const { bookmarks, lastRead, isBookmarked, toggleBookmark, setLastRead } =
+    useBookmarks();
+
+  const isControlled = selectedSurah !== undefined;
+  const [internalSurah, setInternalSurah] = useState<number | null>(null);
+  const activeSurah = isControlled ? selectedSurah : internalSurah;
+
+  const selectSurah = useCallback(
+    (surah: number | null) => {
+      if (!isControlled) {
+        setInternalSurah(surah);
+      }
+      onSelectSurah?.(surah);
+    },
+    [isControlled, onSelectSurah],
+  );
+
+  const [surahs, setSurahs] = useState<SurahMeta[]>([]);
+  const [surahsLoading, setSurahsLoading] = useState<boolean>(true);
+  const [surahsError, setSurahsError] = useState<boolean>(false);
+  const [surahsRetryTick, setSurahsRetryTick] = useState<number>(0);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const [verses, setVerses] = useState<AyahItem[]>([]);
+  const [versesLoading, setVersesLoading] = useState<boolean>(false);
+  const [versesError, setVersesError] = useState<boolean>(false);
+  const [versesFromCache, setVersesFromCache] = useState<boolean>(false);
+  const [versesRetryTick, setVersesRetryTick] = useState<number>(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSurahsLoading(true);
+    setSurahsError(false);
+
+    fetchSurahList({ fetchImpl })
+      .then((result) => {
+        if (!cancelled) {
+          setSurahs(result.data);
+          setSurahsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSurahsError(true);
+          setSurahsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchImpl, surahsRetryTick]);
+
+  useEffect(() => {
+    if (activeSurah === null) {
+      setVerses([]);
+      setVersesLoading(false);
+      setVersesError(false);
+      setVersesFromCache(false);
+      return;
+    }
+
+    let cancelled = false;
+    setVersesLoading(true);
+    setVersesError(false);
+
+    fetchSurahVerses(activeSurah, prefs.arabicScript, prefs.lang, { fetchImpl })
+      .then((result) => {
+        if (!cancelled) {
+          setVerses(result.data);
+          setVersesFromCache(result.fromCache);
+          setVersesLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVersesError(true);
+          setVersesLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSurah, prefs.arabicScript, prefs.lang, fetchImpl, versesRetryTick]);
+
+  const filteredSurahs = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) {
+      return surahs;
+    }
+    return surahs.filter(
+      (surah) =>
+        String(surah.id).includes(query) ||
+        surah.nameSimple.toLowerCase().includes(query) ||
+        surah.meaningEn.toLowerCase().includes(query) ||
+        surah.nameArabic.toLowerCase().includes(query),
+    );
+  }, [surahs, searchQuery]);
+
+  const activeMeta = useMemo(
+    () =>
+      activeSurah !== null
+        ? surahs.find((s) => s.id === activeSurah) ?? null
+        : null,
+    [surahs, activeSurah],
+  );
+
+  const handleOpenSurah = useCallback(
+    (meta: SurahMeta) => {
+      setLastRead({
+        surah: meta.id,
+        ayah: 1,
+        surahName: meta.nameSimple,
+      });
+      selectSurah(meta.id);
+    },
+    [selectSurah, setLastRead],
+  );
+
+  if (activeSurah !== null) {
+    const activeSurahName =
+      activeMeta?.nameSimple ?? `${t(prefs.lang, 'quranSurahLabel')} ${activeSurah}`;
+
+    return (
+      <section className="quran-reader" aria-label={activeSurahName}>
+        <div className="quran-reader-toolbar">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => selectSurah(null)}
+          >
+            {t(prefs.lang, 'quranBackToSurahs')}
+          </button>
+
+          {versesFromCache && (
+            <span className="status-badge">
+              {t(prefs.lang, 'quranCachedBadge')}
+            </span>
+          )}
+        </div>
+
+        <header className="quran-surah-header">
+          <div className="quran-surah-titles">
+            <h2 className="quran-surah-name">{activeSurahName}</h2>
+            {activeMeta?.meaningEn && (
+              <p className="quran-surah-meaning">{activeMeta.meaningEn}</p>
+            )}
+          </div>
+          {activeMeta?.nameArabic && (
+            <p className="quran-surah-arabic" dir="rtl" lang="ar">
+              {activeMeta.nameArabic}
+            </p>
+          )}
+        </header>
+
+        {versesLoading && (
+          <p className="quran-status-message" role="status">
+            {t(prefs.lang, 'quranLoadingVerses')}
+          </p>
+        )}
+
+        {!versesLoading && versesError && (
+          <div className="quran-error-box" role="alert">
+            <p>{t(prefs.lang, 'quranLoadError')}</p>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setVersesRetryTick((tick) => tick + 1)}
+            >
+              {t(prefs.lang, 'quranRetry')}
+            </button>
+          </div>
+        )}
+
+        {!versesLoading && !versesError && (
+          <ol className="ayah-list">
+            {verses.map((ayah) => {
+              const bookmarked = isBookmarked(ayah.verseKey);
+              return (
+                <li key={ayah.verseKey} className="ayah-card">
+                  <div className="ayah-card-header">
+                    <span className="ayah-verse-key">{ayah.verseKey}</span>
+                    <div className="ayah-actions">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        aria-pressed={bookmarked}
+                        aria-label={t(
+                          prefs.lang,
+                          bookmarked
+                            ? 'quranBookmarkRemoveAria'
+                            : 'quranBookmarkAddAria',
+                        )}
+                        onClick={() =>
+                          toggleBookmark({
+                            verseKey: ayah.verseKey,
+                            surah: ayah.surah,
+                            ayah: ayah.ayah,
+                            surahName: activeSurahName,
+                          })
+                        }
+                      >
+                        {t(
+                          prefs.lang,
+                          bookmarked ? 'quranBookmarkRemove' : 'quranBookmarkAdd',
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() =>
+                          onOpenTafsir?.(ayah.surah, ayah.ayah, activeSurahName)
+                        }
+                      >
+                        {t(prefs.lang, 'quranOpenTafsir')}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="ayah-arabic" dir="rtl" lang="ar">
+                    {ayah.arabic}
+                  </p>
+                  <p className="ayah-translation">{ayah.translation}</p>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="quran-browser" aria-label={t(prefs.lang, 'tabQuran')}>
+      <div className="quran-browser-meta">
+        <span className="status-badge">
+          {t(prefs.lang, 'quranBookmarksCountLabel')}: {bookmarks.length}
+        </span>
+
+        {lastRead && (
+          <button
+            type="button"
+            className="btn-secondary quran-continue-btn"
+            onClick={() => selectSurah(lastRead.surah)}
+          >
+            {t(prefs.lang, 'quranContinueReading')}: {lastRead.surahName} ({lastRead.surah}:
+            {lastRead.ayah})
+          </button>
+        )}
+      </div>
+
+      <div className="quran-search-bar">
+        <input
+          type="search"
+          className="quran-search-input"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={t(prefs.lang, 'quranSearchPlaceholder')}
+          aria-label={t(prefs.lang, 'quranSearchAria')}
+        />
+      </div>
+
+      {surahsLoading && (
+        <p className="quran-status-message" role="status">
+          {t(prefs.lang, 'quranLoadingSurahs')}
+        </p>
+      )}
+
+      {!surahsLoading && surahsError && (
+        <div className="quran-error-box" role="alert">
+          <p>{t(prefs.lang, 'quranLoadError')}</p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setSurahsRetryTick((tick) => tick + 1)}
+          >
+            {t(prefs.lang, 'quranRetry')}
+          </button>
+        </div>
+      )}
+
+      {!surahsLoading && !surahsError && filteredSurahs.length === 0 && (
+        <p className="quran-empty-message">{t(prefs.lang, 'quranNoSearchResults')}</p>
+      )}
+
+      {!surahsLoading && !surahsError && filteredSurahs.length > 0 && (
+        <ul className="surah-list">
+          {filteredSurahs.map((surah) => (
+            <li key={surah.id} className="surah-list-item">
+              <button
+                type="button"
+                className="surah-card-btn"
+                onClick={() => handleOpenSurah(surah)}
+              >
+                <span className="surah-number">{surah.id}</span>
+                <span className="surah-info">
+                  <span className="surah-name-simple">{surah.nameSimple}</span>
+                  <span className="surah-meaning">
+                    {surah.meaningEn} · {surah.versesCount}{' '}
+                    {t(prefs.lang, 'quranVersesCountLabel')}
+                  </span>
+                </span>
+                <span className="surah-name-arabic" dir="rtl" lang="ar">
+                  {surah.nameArabic}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
