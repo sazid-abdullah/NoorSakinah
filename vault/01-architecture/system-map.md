@@ -4,9 +4,9 @@
 NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/component testing and vanilla CSS theming.
 
 ## Current Structure
-- `index.html` — Root HTML document (`title: NoorSakinah`), favicon (`./logo.png`), non-blocking Google Fonts (`Amiri`, `Noto Sans Bengali`), loads `./css/style.css` and `/src/main.tsx`.
+- `index.html` — Root HTML document (`title: NoorSakinah`), PWA manifest (`./manifest.webmanifest`), `theme-color` (`#07251E`), favicon/apple-touch-icon (`./logo.png`), loads `./css/style.css` and `/src/main.tsx` (zero remote Google Fonts).
 - `css/style.css` — Vanilla CSS stylesheet defining `:root` (Cream Light) and `[data-theme="dark"]` (Midnight Emerald) tokens, font variables (`--font-ui`, `--font-bn`, `--font-ar`), responsive header/desktop pill nav, mobile bottom tab bar with safe-area padding, button primitives, Quran browser/reader with `.ayah-card-active`, persistent `.audio-player-bar`, slide-up `TafsirDrawer`, and Settings controls including `.reciter-grid`.
-- `public/` — Static assets (`logo.png`, `.gitkeep`).
+- `public/` — Static assets (`logo.png`, `manifest.webmanifest`, `.gitkeep`).
 - `src/i18n/translations.ts` — Bilingual (`en` / `bn`) dictionary and `t(lang, key)` helper with English fallback.
 - `src/services/integrity.ts` — Web Crypto SHA-256 integrity verifier (`IntegrityError`, `normalizeSha256`, `sha256Hex`, `verifySha256`).
 - `src/services/offlineDb.ts` — Zero-runtime-dependency IndexedDB offline pack store (`noorsakinah_offline_v1`, store `packs`) enforcing SHA-256 verification and JSON parsing before persistence (`saveVerifiedPack`, `getPack`, `listPacks`, `deletePack`, `getTotalStoredBytes`, `clearAllPacks`, `closeOfflineDb`).
@@ -24,7 +24,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/views/StudyView.tsx` — Personal study hub listing saved ayah bookmarks and an IndexedDB SHA-256-verified Offline Content Pack Manager.
 - `src/components/AudioPlayerBar.tsx` — Persistent accessible audio player bar displaying active surah/ayah, localized reciter name, loading/error status, and Prev/Play-Pause-Retry/Next/Stop controls.
 - `src/components/TafsirDrawer.tsx` — Accessible slide-up tafsir sheet with language-matched edition switcher, safe plain-text rendering, cache badge, and retry/escape/backdrop handling.
-- `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>`, `<BookmarksProvider>`, `<WorshipTrackerProvider>`, `<AuthSyncProvider>`, and `<AudioPlayerProvider>`.
+- `src/main.tsx` — React 19 `createRoot` entry point importing self-hosted `@fontsource/amiri` and `@fontsource/noto-sans-bengali` CSS and wrapping `<App />` in `<PreferencesProvider>`, `<BookmarksProvider>`, `<WorshipTrackerProvider>`, `<AuthSyncProvider>`, and `<AudioPlayerProvider>`.
 - `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with `#/...` and `#/quran/:surah` hash routing, `TodayView`, `QuranView`, `StudyView`, `AudioPlayerBar`, `TafsirDrawer`, brand header, quick toggles, inline SVG icons, and Settings controls (including Reciter, Auto-Advance, and live optional Google Sign-In & Cloud Sync panel).
 - `src/tests/setup.ts` — Vitest + `@testing-library/react` `cleanup()` setup.
 - `src/tests/app.test.tsx` — Component tests for 5-tab navigation, `#/quran/:surah` deep-linking/fallback (including trailing slash), language/theme toggles, Settings controls (including Reciter & Auto-Advance), and the Settings Cloud Sync panel across unconfigured, signed-out, and signed-in modes (`en`/`bn`).
@@ -38,6 +38,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/worshipTracker.test.tsx` — Unit and hook tests for `worshipTracker.tsx` (`getLocalDateKey`, `isValidDateKey`, `computeSalatStreak`, `mergeWorshipStates`, and `WorshipTrackerProvider`).
 - `src/tests/todayAndStudyView.test.tsx` — Component tests for `TodayView` (5x Salat check-in, streaks, quick-log, Continue Reading) and `StudyView` (bookmarks, IndexedDB pack manager, delete/clear).
 - `src/tests/authSync.test.tsx` — Unit and provider tests for `mergeReadingStates`, `firebaseSync.ts` config/no-op fallback, and `AuthSyncProvider` (merge on sign-in, debounced save, sign-out cancellation, error recovery).
+- `.github/workflows/deploy-web.yml` — GitHub Actions CI/CD workflow running `npm ci`, typecheck, Vitest, Vite build, and deploying `dist/` to GitHub Pages.
 - `.env.example` — Template documenting optional public `VITE_FIREBASE_*` environment variables.
 - `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).

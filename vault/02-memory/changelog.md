@@ -44,3 +44,6 @@
 
 ## Step 7A — Pre-Packaging Service & Store Hardening (2026-11-28)
 - Dynamically lazy-loaded Firebase SDK (`firebase/app`, `firebase/auth`, `firebase/firestore/lite`) in `src/services/firebaseSync.ts` with Capacitor WebView `signInWithRedirect` guard, preserved mid-flight edits in `src/store/authSync.tsx`, fixed fallback/multi-pack SHA-256 resolution in `src/services/contentRegistry.ts` & `src/services/quranApi.ts`, added `db.onclose` recovery in `src/services/offlineDb.ts`, and added regression tests.
+
+## Step 7B — Offline Fonts, PWA Manifest, UI Polish & GitHub Pages CI/CD (2026-11-28)
+- Self-hosted `@fontsource/amiri` and `@fontsource/noto-sans-bengali` in `src/main.tsx`, added `public/manifest.webmanifest` and PWA `<meta>`/`<link>` tags in `index.html` (removing Google Fonts), closed the 4 UI polish items in `QuranView`, `TodayView`, `StudyView`, and `App`, and added `.github/workflows/deploy-web.yml`.

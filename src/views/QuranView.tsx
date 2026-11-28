@@ -170,7 +170,7 @@ export function QuranView({
             <button
               type="button"
               className="btn-primary"
-              disabled={verses.length === 0}
+              disabled={versesLoading || versesError || verses.length === 0}
               onClick={() =>
                 playAyah({
                   surah: activeSurah,

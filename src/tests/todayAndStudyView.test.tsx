@@ -83,6 +83,26 @@ describe('TodayView', () => {
     expect(onOpenSurah).toHaveBeenCalledWith(2);
     expect(onOpenQuran).not.toHaveBeenCalled();
   });
+
+  it('clamps <progress> aria-valuenow to dailyAyahGoal when ayahsRead exceeds goal', () => {
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView onOpenSurah={vi.fn()} onOpenQuran={vi.fn()} />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '+10 Ayahs' }));
+    fireEvent.click(screen.getByRole('button', { name: '+5 Ayahs' }));
+
+    expect(screen.getByText('Goal: 15 / 10')).toBeTruthy();
+    const progress = screen.getByRole('progressbar') as HTMLProgressElement;
+    expect(progress.getAttribute('aria-valuenow')).toBe('10');
+    expect(progress.value).toBe(10);
+  });
 });
 
 describe('StudyView', () => {

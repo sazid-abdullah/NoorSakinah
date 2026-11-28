@@ -385,4 +385,46 @@ describe('QuranView', () => {
     fireEvent.click(pauseBtn);
     expect(await screen.findByRole('button', { name: 'Play' })).toBeTruthy();
   });
+
+  it('keeps Play Surah disabled while verses are loading and enables it once loaded', async () => {
+    let resolveVerses!: (res: Response) => void;
+    const versesPromise = new Promise<Response>((resolve) => {
+      resolveVerses = resolve;
+    });
+    const baseFetch = createMockFetch();
+    const deferredFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/verses/')) {
+        return versesPromise;
+      }
+      return baseFetch(input, init);
+    });
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <QuranView selectedSurah={1} fetchImpl={deferredFetch} />
+          </AudioPlayerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const playSurahBtn = screen.getByRole('button', {
+      name: 'Play Surah',
+    }) as HTMLButtonElement;
+    expect(playSurahBtn.disabled).toBe(true);
+
+    resolveVerses(
+      jsonResponse({
+        verses: [
+          { verse_key: '1:1', text_indopak: 'بِسۡمِ اللّٰہِ الرَّحۡمٰنِ الرَّحِیۡمِ' },
+        ],
+      }),
+    );
+
+    await waitFor(() => {
+      expect(playSurahBtn.disabled).toBe(false);
+    });
+  });
 });

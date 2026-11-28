@@ -1,0 +1,17 @@
+{
+  "name": "NoorSakinah",
+  "short_name": "NoorSakinah",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF5EB",
+  "theme_color": "#07251E",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -415,7 +415,9 @@ export function App({ fetchImpl }: AppProps = {}) {
                       {lastSyncedAt !== null && (
                         <span>
                           {t(prefs.lang, 'syncLastSyncedLabel')}:{' '}
-                          {new Date(lastSyncedAt).toLocaleTimeString()}
+                          {new Date(lastSyncedAt).toLocaleTimeString(
+                            prefs.lang === 'bn' ? 'bn-BD' : 'en-US',
+                          )}
                         </span>
                       )}
                     </div>

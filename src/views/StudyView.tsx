@@ -3,7 +3,6 @@ import { t } from '../i18n/translations';
 import {
   clearAllPacks,
   deletePack,
-  getTotalStoredBytes,
   listPacks,
   type OfflinePackSummary,
 } from '../services/offlineDb';
@@ -32,10 +31,8 @@ export function StudyView({ onOpenSurah }: StudyViewProps) {
   const [totalBytes, setTotalBytes] = useState<number>(0);
 
   const loadOfflineSummary = useCallback(async () => {
-    const [nextPacks, nextBytes] = await Promise.all([
-      listPacks(),
-      getTotalStoredBytes(),
-    ]);
+    const nextPacks = await listPacks();
+    const nextBytes = nextPacks.reduce((sum, p) => sum + p.byteSize, 0);
     return { nextPacks, nextBytes };
   }, []);
 
@@ -62,19 +59,27 @@ export function StudyView({ onOpenSurah }: StudyViewProps) {
 
   const handleDeletePack = useCallback(
     async (id: string) => {
-      await deletePack(id);
-      const { nextPacks, nextBytes } = await loadOfflineSummary();
-      setPacks(nextPacks);
-      setTotalBytes(nextBytes);
+      try {
+        await deletePack(id);
+        const { nextPacks, nextBytes } = await loadOfflineSummary();
+        setPacks(nextPacks);
+        setTotalBytes(nextBytes);
+      } catch {
+        // Ignore transient IndexedDB failures
+      }
     },
     [loadOfflineSummary],
   );
 
   const handleClearOffline = useCallback(async () => {
-    await clearAllPacks();
-    const { nextPacks, nextBytes } = await loadOfflineSummary();
-    setPacks(nextPacks);
-    setTotalBytes(nextBytes);
+    try {
+      await clearAllPacks();
+      const { nextPacks, nextBytes } = await loadOfflineSummary();
+      setPacks(nextPacks);
+      setTotalBytes(nextBytes);
+    } catch {
+      // Ignore transient IndexedDB failures
+    }
   }, [loadOfflineSummary]);
 
   return (

@@ -94,7 +94,7 @@ export function TodayView({ onOpenSurah, onOpenQuran }: TodayViewProps) {
           className="study-progress-bar"
           value={progressValue}
           max={state.dailyAyahGoal}
-          aria-valuenow={todayRecord.ayahsRead}
+          aria-valuenow={progressValue}
           aria-valuemax={state.dailyAyahGoal}
           aria-label={t(prefs.lang, 'todayAyahsReadLabel')}
         />
