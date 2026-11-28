@@ -20,3 +20,6 @@
 
 ## Step 4A — Bookmarks Store & Bilingual QuranView (2026-11-28)
 - Added `src/store/bookmarks.tsx` (`BookmarksProvider`, `useBookmarks`, `noorsakinah_reading_v1`), `src/views/QuranView.tsx` (searchable Surah list + Indo-Pak/Uthmani & `bn`/`en` Ayah reader with bookmarking and `onOpenTafsir` hook), and `en`/`bn` keys in `src/i18n/translations.ts`, verified by `src/tests/quranView.test.tsx`.
+
+## Step 4B — TafsirDrawer, App Integration & Quran/Drawer Styling (2026-11-28)
+- Added `src/components/TafsirDrawer.tsx`, wired `BookmarksProvider`, `QuranView`, `#/quran/:surah` hash routing, and `TafsirDrawer` into `src/main.tsx` and `src/App.tsx`, added Cream/Emerald styles + `.desktop-tab-btn` border fix in `css/style.css`, and verified with `src/tests/app.test.tsx` and `src/tests/tafsirDrawer.test.tsx`.

@@ -145,13 +145,13 @@ a:focus-visible {
   align-items: center;
   gap: 0.4rem;
   padding: 0.45rem 0.85rem;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 9999px;
   background: transparent;
   color: var(--text-muted);
   font-size: 0.875rem;
   font-weight: 600;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .desktop-tab-btn:hover {
@@ -389,4 +389,436 @@ a:focus-visible {
   .content-card {
     padding: 2rem;
   }
+}
+
+/* Button Primitives */
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.45rem 0.9rem;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-primary {
+  background-color: var(--teal);
+  color: var(--card);
+  border: 1px solid var(--teal);
+}
+
+.btn-primary:hover {
+  border-color: var(--gold);
+}
+
+.btn-secondary {
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-secondary:hover {
+  border-color: var(--gold);
+}
+
+.btn-ghost {
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8125rem;
+}
+
+.btn-ghost:hover {
+  color: var(--text);
+  border-color: var(--gold);
+}
+
+.btn-ghost[aria-pressed="true"] {
+  background-color: var(--gold-soft);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+/* Quran Browser */
+.quran-browser,
+.quran-reader {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.quran-browser-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.quran-continue-btn {
+  font-size: 0.8125rem;
+}
+
+.quran-search-bar {
+  width: 100%;
+}
+
+.quran-search-input {
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.quran-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.quran-search-input:focus {
+  outline: none;
+  border-color: var(--gold);
+  background-color: var(--card);
+}
+
+.quran-status-message,
+.quran-empty-message {
+  margin: 0.5rem 0;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+.quran-error-box {
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--gold-soft);
+  border: 1px solid var(--gold);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.quran-error-box p {
+  margin: 0;
+  color: var(--text);
+}
+
+.surah-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.625rem;
+}
+
+@media (min-width: 640px) {
+  .surah-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.surah-list-item {
+  margin: 0;
+}
+
+.surah-card-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.875rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.surah-card-btn:hover {
+  border-color: var(--gold);
+  background-color: var(--card);
+}
+
+.surah-number {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--teal-soft);
+  color: var(--teal);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.surah-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.surah-name-simple {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.surah-meaning {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.surah-name-arabic {
+  font-family: var(--font-ar);
+  font-size: 1.25rem;
+  color: var(--gold);
+  flex-shrink: 0;
+}
+
+/* Quran Reader */
+.quran-reader-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.quran-surah-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.125rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.quran-surah-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.quran-surah-name {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.quran-surah-meaning {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.quran-surah-arabic {
+  margin: 0;
+  font-family: var(--font-ar);
+  font-size: 1.75rem;
+  line-height: 1.6;
+  color: var(--gold);
+}
+
+.ayah-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.ayah-card {
+  padding: 1.125rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ayah-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ayah-verse-key {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  background-color: var(--teal-soft);
+  color: var(--teal);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.ayah-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ayah-arabic {
+  margin: 0;
+  font-family: var(--font-ar);
+  font-size: 1.65rem;
+  line-height: 2.1;
+  text-align: right;
+  color: var(--text);
+}
+
+.ayah-translation {
+  margin: 0;
+  font-size: 0.975rem;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+
+/* Slide-up Tafsir Drawer */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.tafsir-drawer {
+  width: 100%;
+  max-width: 52rem;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-top-left-radius: 1.25rem;
+  border-top-right-radius: 1.25rem;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.tafsir-drawer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--surface);
+}
+
+.tafsir-drawer-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.tafsir-drawer-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tafsir-drawer-subtitle {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.tafsir-drawer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tafsir-edition-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.tafsir-edition-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tafsir-edition-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.tafsir-edition-pill {
+  padding: 0.35rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tafsir-edition-pill:hover {
+  color: var(--text);
+  border-color: var(--gold);
+}
+
+.tafsir-edition-pill[aria-pressed="true"] {
+  background-color: var(--teal-soft);
+  color: var(--teal);
+  border-color: var(--teal);
+}
+
+.tafsir-drawer-body {
+  padding: 1.25rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.tafsir-text {
+  margin: 0;
+  font-size: 0.975rem;
+  line-height: 1.75;
+  color: var(--text);
+  white-space: pre-wrap;
 }

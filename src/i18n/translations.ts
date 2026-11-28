@@ -48,6 +48,13 @@ const en = {
   quranContinueReading: 'Continue reading',
   quranOpenTafsir: 'Tafsir',
   quranNoSearchResults: 'No surahs match your search.',
+  tafsirDrawerTitle: 'Tafsir',
+  tafsirCloseLabel: 'Close',
+  tafsirCloseAria: 'Close tafsir drawer',
+  tafsirEditionLabel: 'Edition',
+  tafsirLoading: 'Loading tafsir...',
+  tafsirLoadError: 'Could not load tafsir. Please try again.',
+  tafsirMissingAyah: 'Tafsir is not available for this ayah in the selected edition.',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -104,6 +111,13 @@ export const TRANSLATIONS: Record<Lang, Partial<Record<TranslationKey, string>>>
     quranContinueReading: 'পড়া চালিয়ে যান',
     quranOpenTafsir: 'তাফসির',
     quranNoSearchResults: 'আপনার অনুসন্ধানের সাথে কোনো সূরা মেলেনি।',
+    tafsirDrawerTitle: 'তাফসির',
+    tafsirCloseLabel: 'বন্ধ করুন',
+    tafsirCloseAria: 'তাফসির ড্রয়ার বন্ধ করুন',
+    tafsirEditionLabel: 'সংস্করণ',
+    tafsirLoading: 'তাফসির লোড হচ্ছে...',
+    tafsirLoadError: 'তাফসির লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+    tafsirMissingAyah: 'নির্বাচিত সংস্করণে এই আয়াতের তাফসির পাওয়া যায়নি।',
   },
 };
 

@@ -1,22 +1,79 @@
+import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { clearAllPacks } from '../services/offlineDb';
+import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
 import App from '../App';
 
-function renderApp() {
+function createMockFetch(): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    const url = String(input);
+
+    if (url.includes('/chapters')) {
+      return new Response(
+        JSON.stringify({
+          chapters: [
+            {
+              id: 1,
+              name_arabic: 'الفاتحة',
+              name_simple: 'Al-Fatihah',
+              translated_name: { name: 'The Opener' },
+              revelation_place: 'makkah',
+              verses_count: 7,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+
+    if (url.includes('/quran/verses/')) {
+      return new Response(
+        JSON.stringify({
+          verses: [
+            {
+              id: 1,
+              verse_key: '1:1',
+              text_indopak: 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
+              text_uthmani: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+
+    if (url.includes('/editions/')) {
+      return new Response(
+        JSON.stringify({
+          chapter: [{ verse: 1, text: 'In the name of Allah, the Entirely Merciful.' }],
+        }),
+        { status: 200 },
+      );
+    }
+
+    return new Response('Not Found', { status: 404 });
+  }) as typeof fetch;
+}
+
+function renderApp(fetchImpl: typeof fetch = createMockFetch()) {
   return render(
     <PreferencesProvider>
-      <App />
+      <BookmarksProvider>
+        <App fetchImpl={fetchImpl} />
+      </BookmarksProvider>
     </PreferencesProvider>,
   );
 }
 
 describe('App', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     window.localStorage.clear();
     window.location.hash = '';
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.lang = '';
+    await clearAllPacks();
   });
 
   it('renders header logo, localized app name, and defaults to Today tab', () => {
@@ -78,5 +135,22 @@ describe('App', () => {
     fireEvent.click(within(langGroup).getByRole('button', { name: 'বাং' }));
     expect(document.documentElement.lang).toBe('bn');
     expect(screen.getByRole('heading', { name: 'সেটিংস' })).toBeTruthy();
+  });
+
+  it('deep-links #/quran/1 to Surah 1 reader and falls back on invalid #/quran/999', async () => {
+    window.location.hash = '#/quran/1';
+    renderApp();
+
+    await waitFor(() => {
+      expect(screen.getByText('In the name of Allah, the Entirely Merciful.')).toBeTruthy();
+    });
+    expect(screen.getByRole('heading', { name: 'Al-Fatihah' })).toBeTruthy();
+
+    window.location.hash = '#/quran/999';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('searchbox', { name: 'Search surahs' })).toBeTruthy();
+    });
   });
 });

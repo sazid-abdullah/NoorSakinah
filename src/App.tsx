@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
+import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
 import { t, type TranslationKey } from './i18n/translations';
 import { usePreferences } from './store/preferences';
+import { QuranView } from './views/QuranView';
 
 export type TabId = 'today' | 'quran' | 'hadith' | 'study' | 'settings';
+
+export interface AppProps {
+  fetchImpl?: typeof fetch;
+}
+
+interface ParsedRoute {
+  tab: TabId;
+  surah: number | null;
+}
 
 const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
 
@@ -20,9 +31,26 @@ const TABS: readonly TabMeta[] = [
   { id: 'settings', labelKey: 'tabSettings', descriptionKey: 'settingsDescription' },
 ];
 
-function parseTabFromHash(hash: string): TabId {
-  const cleaned = hash.replace(/^#\/?/, '').toLowerCase();
-  return (VALID_TABS as readonly string[]).includes(cleaned) ? (cleaned as TabId) : 'today';
+function parseRouteFromHash(hash: string): ParsedRoute {
+  const cleaned = hash.replace(/^#\/?/, '').trim();
+  const [rawTab = '', rawParam = '', ...rest] = cleaned.split('/');
+  const tabLower = rawTab.toLowerCase();
+
+  if (tabLower === 'quran') {
+    if (rawParam && rest.length === 0 && /^\d+$/.test(rawParam)) {
+      const surah = Number(rawParam);
+      if (Number.isInteger(surah) && surah >= 1 && surah <= 114) {
+        return { tab: 'quran', surah };
+      }
+    }
+    return { tab: 'quran', surah: null };
+  }
+
+  if ((VALID_TABS as readonly string[]).includes(tabLower) && rawParam === '') {
+    return { tab: tabLower as TabId, surah: null };
+  }
+
+  return { tab: 'today', surah: null };
 }
 
 function TabIcon({ tab }: { tab: TabId }) {
@@ -80,13 +108,23 @@ function ThemeIcon({ isDark }: { isDark: boolean }) {
   );
 }
 
-export function App() {
+export function App({ fetchImpl }: AppProps = {}) {
   const { prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript } = usePreferences();
-  const [activeTab, setActiveTab] = useState<TabId>(() => parseTabFromHash(window.location.hash));
+  const [route, setRoute] = useState<ParsedRoute>(() =>
+    parseRouteFromHash(window.location.hash),
+  );
+  const [tafsirTarget, setTafsirTarget] = useState<TafsirTarget | null>(null);
+
+  const activeTab = route.tab;
+  const selectedSurah = route.surah;
 
   useEffect(() => {
     const onHashChange = () => {
-      setActiveTab(parseTabFromHash(window.location.hash));
+      const nextRoute = parseRouteFromHash(window.location.hash);
+      setRoute(nextRoute);
+      if (nextRoute.tab !== 'quran' || nextRoute.surah === null) {
+        setTafsirTarget(null);
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => {
@@ -99,7 +137,25 @@ export function App() {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
-    setActiveTab(tab);
+    setRoute({ tab, surah: null });
+    if (tab !== 'quran') {
+      setTafsirTarget(null);
+    }
+  }, []);
+
+  const handleSelectSurah = useCallback((surah: number | null) => {
+    const nextHash = surah !== null ? `#/quran/${surah}` : '#/quran';
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+    setRoute({ tab: 'quran', surah });
+    if (surah === null) {
+      setTafsirTarget(null);
+    }
+  }, []);
+
+  const handleOpenTafsir = useCallback((surah: number, ayah: number, surahName: string) => {
+    setTafsirTarget({ surah, ayah, surahName });
   }, []);
 
   const currentTabMeta = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
@@ -171,6 +227,15 @@ export function App() {
           </div>
 
           <p className="page-description">{t(prefs.lang, currentTabMeta.descriptionKey)}</p>
+
+          {activeTab === 'quran' && (
+            <QuranView
+              selectedSurah={selectedSurah}
+              onSelectSurah={handleSelectSurah}
+              onOpenTafsir={handleOpenTafsir}
+              fetchImpl={fetchImpl}
+            />
+          )}
 
           {activeTab === 'settings' && (
             <div className="settings-stack">
@@ -263,6 +328,12 @@ export function App() {
           </button>
         ))}
       </nav>
+
+      <TafsirDrawer
+        target={tafsirTarget}
+        onClose={() => setTafsirTarget(null)}
+        fetchImpl={fetchImpl}
+      />
     </div>
   );
 }
