@@ -23,3 +23,6 @@
 
 ## Step 4B — TafsirDrawer, App Integration & Quran/Drawer Styling (2026-11-28)
 - Added `src/components/TafsirDrawer.tsx`, wired `BookmarksProvider`, `QuranView`, `#/quran/:surah` hash routing, and `TafsirDrawer` into `src/main.tsx` and `src/App.tsx`, added Cream/Emerald styles + `.desktop-tab-btn` border fix in `css/style.css`, and verified with `src/tests/app.test.tsx` and `src/tests/tafsirDrawer.test.tsx`.
+
+## Step 5A — EveryAyah Reciter Registry & AudioPlayerProvider Store (2026-11-28)
+- Added `src/services/audioRegistry.ts` (`AUDIO_RECITERS`, `buildEveryAyahUrl`) and `src/store/audioPlayer.tsx` (`AudioPlayerProvider`, `useAudioPlayer`, `noorsakinah_audio_v1`, auto-advance, and Media Session API controls), verified by `src/tests/audioPlayer.test.tsx`.

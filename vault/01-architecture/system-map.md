@@ -12,8 +12,10 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/services/offlineDb.ts` — Zero-runtime-dependency IndexedDB offline pack store (`noorsakinah_offline_v1`, store `packs`) enforcing SHA-256 verification and JSON parsing before persistence (`saveVerifiedPack`, `getPack`, `listPacks`, `deletePack`, `getTotalStoredBytes`, `clearAllPacks`, `closeOfflineDb`).
 - `src/services/contentRegistry.ts` — Language-keyed Content Pack Registry (`TRANSLATION_EDITIONS`, `TAFSIR_EDITIONS` for `bn`/`en`), locked API base URLs, `PACK_CHECKSUM_MANIFEST`, deterministic URL/packId builders, and `stripHtmlToSafeText` sanitizer.
 - `src/services/quranApi.ts` — Cache-first, SHA-256-verified Quran/Translation/Tafsir API client (`fetchSurahList` with `info.min.json` fallback, `fetchSurahVerses`, `fetchSurahTafsir`, `assertValidSurahNumber`) backed by `offlineDb.ts`.
+- `src/services/audioRegistry.ts` — Curated EveryAyah reciter registry (`AUDIO_RECITERS`, `DEFAULT_RECITER_ID`, `getReciterById`, `isValidReciterId`) and zero-padded MP3 URL builder (`buildEveryAyahUrl`).
 - `src/store/preferences.tsx` — `PreferencesProvider` and `usePreferences()` managing `theme`, `lang`, and `arabicScript` in `localStorage` (`noorsakinah_prefs_v1`) and syncing `data-theme` and `lang` on `<html>`.
 - `src/store/bookmarks.tsx` — `BookmarksProvider` and `useBookmarks()` managing ayah bookmarks and last-read state in `localStorage` (`noorsakinah_reading_v1`).
+- `src/store/audioPlayer.tsx` — `AudioPlayerProvider` and `useAudioPlayer()` managing ayah-by-ayah playback, auto-advance, `localStorage` reciter persistence (`noorsakinah_audio_v1`), and Media Session API integration.
 - `src/views/QuranView.tsx` — Searchable 114-surah browser and bilingual ayah reader with bookmarking and `onOpenTafsir` integration.
 - `src/components/TafsirDrawer.tsx` — Accessible slide-up tafsir sheet with language-matched edition switcher, safe plain-text rendering, cache badge, and retry/escape/backdrop handling.
 - `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>` and `<BookmarksProvider>`.
@@ -25,6 +27,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/quranApi.test.ts` — Unit tests for `contentRegistry.ts` and `quranApi.ts` with mocked `fetchImpl` and `fake-indexeddb/auto`.
 - `src/tests/quranView.test.tsx` — Component tests for `BookmarksProvider` and `QuranView`.
 - `src/tests/tafsirDrawer.test.tsx` — Component tests for `TafsirDrawer` loading, edition switching, missing-ayah fallback, error retry, and `Escape`/backdrop close.
+- `src/tests/audioPlayer.test.tsx` — Unit and component tests for `audioRegistry.ts` and `AudioPlayerProvider` (playback, auto-advance, `localStorage` persistence, error handling, and Media Session API).
 - `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).
 - `GEMINI.md` — Locked engineering invariants and verification gate.
