@@ -32,3 +32,6 @@
 
 ## Step 6A — WorshipTrackerProvider Store & Streak/Merge Logic (2026-11-28)
 - Added `src/store/worshipTracker.tsx` (`WorshipTrackerProvider`, `useWorshipTracker`, `noorsakinah_worship_v1`, local date helpers, 5x Salat streak calculation, and deterministic `mergeWorshipStates`), verified by `src/tests/worshipTracker.test.tsx`.
+
+## Step 6B — TodayView, StudyView, App Wiring & Mobile Audio Bar Polish (2026-11-28)
+- Created `src/views/TodayView.tsx` and `src/views/StudyView.tsx`, wired `WorshipTrackerProvider`, `TodayView`, and `StudyView` into `src/main.tsx` and `src/App.tsx`, added `--bottom-nav-h` clearance and Today/Study styles in `css/style.css`, and verified with `src/tests/app.test.tsx` and `src/tests/todayAndStudyView.test.tsx`.

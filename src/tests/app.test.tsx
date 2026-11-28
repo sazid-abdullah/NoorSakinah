@@ -9,6 +9,7 @@ import {
 } from '../store/audioPlayer';
 import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
+import { WorshipTrackerProvider } from '../store/worshipTracker';
 import App from '../App';
 
 function createFakeAudio(): AudioElementLike {
@@ -78,9 +79,11 @@ function renderApp(fetchImpl: typeof fetch = createMockFetch()) {
   return render(
     <PreferencesProvider>
       <BookmarksProvider>
-        <AudioPlayerProvider createAudio={createFakeAudio}>
-          <App fetchImpl={fetchImpl} />
-        </AudioPlayerProvider>
+        <WorshipTrackerProvider>
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <App fetchImpl={fetchImpl} />
+          </AudioPlayerProvider>
+        </WorshipTrackerProvider>
       </BookmarksProvider>
     </PreferencesProvider>,
   );

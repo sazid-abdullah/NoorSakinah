@@ -6,6 +6,8 @@ import { AUDIO_RECITERS } from './services/audioRegistry';
 import { useAudioPlayer } from './store/audioPlayer';
 import { usePreferences } from './store/preferences';
 import { QuranView } from './views/QuranView';
+import { StudyView } from './views/StudyView';
+import { TodayView } from './views/TodayView';
 
 export type TabId = 'today' | 'quran' | 'hadith' | 'study' | 'settings';
 
@@ -235,6 +237,13 @@ export function App({ fetchImpl }: AppProps = {}) {
 
           <p className="page-description">{t(prefs.lang, currentTabMeta.descriptionKey)}</p>
 
+          {activeTab === 'today' && (
+            <TodayView
+              onOpenSurah={handleSelectSurah}
+              onOpenQuran={() => navigateToTab('quran')}
+            />
+          )}
+
           {activeTab === 'quran' && (
             <QuranView
               selectedSurah={selectedSurah}
@@ -242,6 +251,10 @@ export function App({ fetchImpl }: AppProps = {}) {
               onOpenTafsir={handleOpenTafsir}
               fetchImpl={fetchImpl}
             />
+          )}
+
+          {activeTab === 'study' && (
+            <StudyView onOpenSurah={handleSelectSurah} />
           )}
 
           {activeTab === 'settings' && (
