@@ -120,6 +120,46 @@ function sanitizeReadingState(raw: unknown): ReadingState {
   return { bookmarks, lastRead };
 }
 
+/**
+ * Deterministically merges local and remote reading states.
+ * Bookmarks are deduplicated by `verseKey` (newer `savedAt` wins) and sorted newest-first.
+ * `lastRead` picks whichever side has the newer `updatedAt` (preserving non-null).
+ */
+export function mergeReadingStates(
+  local: ReadingState,
+  remote: ReadingState,
+): ReadingState {
+  const safeLocal = sanitizeReadingState(local);
+  const safeRemote = sanitizeReadingState(remote);
+
+  const byKey = new Map<string, AyahBookmark>();
+  for (const item of safeLocal.bookmarks) {
+    byKey.set(item.verseKey, item);
+  }
+  for (const item of safeRemote.bookmarks) {
+    const existing = byKey.get(item.verseKey);
+    if (!existing || item.savedAt > existing.savedAt) {
+      byKey.set(item.verseKey, item);
+    }
+  }
+
+  const bookmarks = Array.from(byKey.values()).sort(
+    (a, b) => b.savedAt - a.savedAt,
+  );
+
+  let lastRead: LastReadPosition | null = null;
+  if (safeLocal.lastRead && safeRemote.lastRead) {
+    lastRead =
+      safeRemote.lastRead.updatedAt > safeLocal.lastRead.updatedAt
+        ? safeRemote.lastRead
+        : safeLocal.lastRead;
+  } else {
+    lastRead = safeLocal.lastRead ?? safeRemote.lastRead;
+  }
+
+  return { bookmarks, lastRead };
+}
+
 function loadReadingState(): ReadingState {
   try {
     const stored = window.localStorage.getItem(BOOKMARKS_STORAGE_KEY);
@@ -141,12 +181,14 @@ function saveReadingState(state: ReadingState): void {
 }
 
 export interface BookmarksContextValue {
+  state: ReadingState;
   bookmarks: AyahBookmark[];
   lastRead: LastReadPosition | null;
   isBookmarked: (verseKey: string) => boolean;
   toggleBookmark: (item: Omit<AyahBookmark, 'savedAt'>) => void;
   setLastRead: (pos: Omit<LastReadPosition, 'updatedAt'>) => void;
   clearBookmarks: () => void;
+  replaceState: (next: ReadingState) => void;
 }
 
 const BookmarksContext = createContext<BookmarksContextValue | null>(null);
@@ -207,22 +249,28 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const replaceState = useCallback((next: ReadingState) => {
+    setState(sanitizeReadingState(next));
+  }, []);
+
   const value = useMemo<BookmarksContextValue>(
     () => ({
+      state,
       bookmarks: state.bookmarks,
       lastRead: state.lastRead,
       isBookmarked,
       toggleBookmark,
       setLastRead,
       clearBookmarks,
+      replaceState,
     }),
     [
-      state.bookmarks,
-      state.lastRead,
+      state,
       isBookmarked,
       toggleBookmark,
       setLastRead,
       clearBookmarks,
+      replaceState,
     ],
   );
 

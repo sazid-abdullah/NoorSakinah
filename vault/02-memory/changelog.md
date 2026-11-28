@@ -35,3 +35,6 @@
 
 ## Step 6B — TodayView, StudyView, App Wiring & Mobile Audio Bar Polish (2026-11-28)
 - Created `src/views/TodayView.tsx` and `src/views/StudyView.tsx`, wired `WorshipTrackerProvider`, `TodayView`, and `StudyView` into `src/main.tsx` and `src/App.tsx`, added `--bottom-nav-h` clearance and Today/Study styles in `css/style.css`, and verified with `src/tests/app.test.tsx` and `src/tests/todayAndStudyView.test.tsx`.
+
+## Step 6C — Optional Firebase Auth & Firestore Sync Layer (2026-11-28)
+- Added `firebase` dependency, `.env.example`, `src/services/firebaseSync.ts`, `mergeReadingStates` in `src/store/bookmarks.tsx`, and `src/store/authSync.tsx` (`AuthSyncProvider`, `useAuthSync`), verified by `src/tests/authSync.test.tsx`.

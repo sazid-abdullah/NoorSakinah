@@ -1,0 +1,340 @@
+import { act, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createFirebaseSyncAdapter,
+  isFirebaseConfigured,
+  type AuthUserSummary,
+  type CloudProgressPayload,
+  type CloudSyncAdapter,
+} from '../services/firebaseSync';
+import { AuthSyncProvider, useAuthSync } from '../store/authSync';
+import {
+  BookmarksProvider,
+  mergeReadingStates,
+  useBookmarks,
+  type ReadingState,
+} from '../store/bookmarks';
+import {
+  WorshipTrackerProvider,
+  useWorshipTracker,
+} from '../store/worshipTracker';
+
+interface MockAdapterController {
+  adapter: CloudSyncAdapter;
+  emitAuth: (user: AuthUserSummary | null) => void;
+  loadProgressMock: ReturnType<typeof vi.fn>;
+  saveProgressMock: ReturnType<typeof vi.fn>;
+  signInMock: ReturnType<typeof vi.fn>;
+  signOutMock: ReturnType<typeof vi.fn>;
+  subscribeAuthMock: ReturnType<typeof vi.fn>;
+}
+
+function createMockSyncAdapter(configured = true): MockAdapterController {
+  let listener: ((user: AuthUserSummary | null) => void) | null = null;
+  const loadProgressMock = vi.fn<CloudSyncAdapter['loadProgress']>(async () => null);
+  const saveProgressMock = vi.fn<CloudSyncAdapter['saveProgress']>(async () => {});
+  const signInMock = vi.fn<CloudSyncAdapter['signInWithGoogle']>(async () => {});
+  const signOutMock = vi.fn<CloudSyncAdapter['signOut']>(async () => {});
+  const subscribeAuthMock = vi.fn<CloudSyncAdapter['subscribeAuth']>((cb) => {
+    listener = cb;
+    return () => {
+      listener = null;
+    };
+  });
+
+  return {
+    adapter: {
+      isConfigured: configured,
+      subscribeAuth: subscribeAuthMock,
+      signInWithGoogle: signInMock,
+      signOut: signOutMock,
+      loadProgress: loadProgressMock,
+      saveProgress: saveProgressMock,
+    },
+    emitAuth: (user) => {
+      listener?.(user);
+    },
+    loadProgressMock,
+    saveProgressMock,
+    signInMock,
+    signOutMock,
+    subscribeAuthMock,
+  };
+}
+
+function useCombinedSyncHarness() {
+  const authSync = useAuthSync();
+  const worship = useWorshipTracker();
+  const bookmarks = useBookmarks();
+  return { authSync, worship, bookmarks };
+}
+
+function createWrapper(adapter?: CloudSyncAdapter) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <BookmarksProvider>
+        <WorshipTrackerProvider>
+          <AuthSyncProvider adapter={adapter}>{children}</AuthSyncProvider>
+        </WorshipTrackerProvider>
+      </BookmarksProvider>
+    );
+  };
+}
+
+describe('mergeReadingStates', () => {
+  it('merges distinct bookmarks newest-first, resolves duplicates by savedAt, chooses newer lastRead, and sanitizes malformed entries', () => {
+    const local: ReadingState = {
+      bookmarks: [
+        { verseKey: '1:1', surah: 1, ayah: 1, surahName: 'Al-Fatihah', savedAt: 1000 },
+        { verseKey: '2:255', surah: 2, ayah: 255, surahName: 'Al-Baqarah', savedAt: 3000 },
+      ],
+      lastRead: { surah: 1, ayah: 2, surahName: 'Al-Fatihah', updatedAt: 1500 },
+    };
+
+    const remote = {
+      bookmarks: [
+        { verseKey: '1:1', surah: 1, ayah: 1, surahName: 'Al-Fatihah', savedAt: 5000 },
+        { verseKey: '112:1', surah: 112, ayah: 1, surahName: 'Al-Ikhlas', savedAt: 2000 },
+        { verseKey: '999:1', surah: 999, ayah: 1, surahName: 'Invalid', savedAt: 9999 },
+      ],
+      lastRead: { surah: 2, ayah: 10, surahName: 'Al-Baqarah', updatedAt: 4000 },
+    } as unknown as ReadingState;
+
+    const merged = mergeReadingStates(local, remote);
+
+    expect(merged.bookmarks.map((b) => b.verseKey)).toEqual(['1:1', '2:255', '112:1']);
+    expect(merged.bookmarks[0]?.savedAt).toBe(5000);
+    expect(merged.lastRead).toEqual({
+      surah: 2,
+      ayah: 10,
+      surahName: 'Al-Baqarah',
+      updatedAt: 4000,
+    });
+  });
+});
+
+describe('firebaseSync config & unconfigured adapter', () => {
+  it('isFirebaseConfigured returns false when env vars are missing and true when required vars are present', () => {
+    expect(isFirebaseConfigured({})).toBe(false);
+    expect(
+      isFirebaseConfigured({
+        VITE_FIREBASE_API_KEY: 'key',
+        VITE_FIREBASE_AUTH_DOMAIN: 'app.firebaseapp.com',
+        VITE_FIREBASE_PROJECT_ID: 'proj',
+      }),
+    ).toBe(false);
+    expect(
+      isFirebaseConfigured({
+        VITE_FIREBASE_API_KEY: 'key',
+        VITE_FIREBASE_AUTH_DOMAIN: 'app.firebaseapp.com',
+        VITE_FIREBASE_PROJECT_ID: 'proj',
+        VITE_FIREBASE_APP_ID: '1:123:web:abc',
+      }),
+    ).toBe(true);
+  });
+
+  it('createFirebaseSyncAdapter returns safe no-op adapter when unconfigured', async () => {
+    const adapter = createFirebaseSyncAdapter({});
+    expect(adapter.isConfigured).toBe(false);
+    const unsub = adapter.subscribeAuth(() => {});
+    expect(typeof unsub).toBe('function');
+    unsub();
+    await expect(adapter.loadProgress('u1')).resolves.toBeNull();
+    await expect(adapter.signInWithGoogle()).resolves.toBeUndefined();
+    await expect(adapter.signOut()).resolves.toBeUndefined();
+  });
+});
+
+describe('AuthSyncProvider', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stays unconfigured without calling subscribeAuth when adapter is unconfigured', () => {
+    const mock = createMockSyncAdapter(false);
+    const { result } = renderHook(() => useAuthSync(), {
+      wrapper: createWrapper(mock.adapter),
+    });
+
+    expect(result.current.isConfigured).toBe(false);
+    expect(result.current.syncStatus).toBe('unconfigured');
+    expect(result.current.user).toBeNull();
+    expect(mock.subscribeAuthMock).not.toHaveBeenCalled();
+  });
+
+  it('merges remote progress with local Salat & Bookmarks on sign-in and pushes merged snapshot', async () => {
+    const mock = createMockSyncAdapter(true);
+    mock.loadProgressMock.mockResolvedValue({
+      worship: {
+        dailyAyahGoal: 20,
+        days: {
+          '2026-11-27': {
+            date: '2026-11-27',
+            prayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+            ayahsRead: 12,
+            studyMinutes: 20,
+            updatedAt: 2000,
+          },
+        },
+      },
+      reading: {
+        bookmarks: [
+          { verseKey: '112:1', surah: 112, ayah: 1, surahName: 'Al-Ikhlas', savedAt: 5000 },
+        ],
+        lastRead: { surah: 112, ayah: 1, surahName: 'Al-Ikhlas', updatedAt: 5000 },
+      },
+      syncedAt: 5000,
+    });
+
+    const { result } = renderHook(() => useCombinedSyncHarness(), {
+      wrapper: createWrapper(mock.adapter),
+    });
+
+    // Seed local data before sign-in
+    act(() => {
+      result.current.worship.toggleSalat('fajr');
+      result.current.bookmarks.toggleBookmark({
+        verseKey: '1:1',
+        surah: 1,
+        ayah: 1,
+        surahName: 'Al-Fatihah',
+      });
+    });
+
+    await act(async () => {
+      mock.emitAuth({ uid: 'user-1', email: 'a@example.com', displayName: 'Amina' });
+      await Promise.resolve();
+    });
+
+    expect(result.current.authSync.syncStatus).toBe('synced');
+    expect(result.current.authSync.user?.uid).toBe('user-1');
+    expect(result.current.authSync.lastSyncedAt).not.toBeNull();
+
+    // Both local and remote data preserved after merge
+    expect(result.current.worship.todayRecord.prayers.fajr).toBe(true);
+    expect(result.current.worship.getDayRecord('2026-11-27').ayahsRead).toBe(12);
+    expect(result.current.bookmarks.bookmarks.map((b) => b.verseKey)).toEqual([
+      '1:1',
+      '112:1',
+    ]);
+    expect(mock.saveProgressMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('debounces saveProgress on local toggleSalat while signed in', async () => {
+    vi.useFakeTimers();
+    const mock = createMockSyncAdapter(true);
+
+    const { result } = renderHook(() => useCombinedSyncHarness(), {
+      wrapper: createWrapper(mock.adapter),
+    });
+
+    await act(async () => {
+      mock.emitAuth({ uid: 'user-1', email: null, displayName: 'Amina' });
+      await Promise.resolve();
+    });
+
+    expect(mock.saveProgressMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.worship.toggleSalat('dhuhr');
+    });
+
+    expect(mock.saveProgressMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(650);
+    });
+
+    expect(mock.saveProgressMock).toHaveBeenCalledTimes(2);
+    expect(result.current.authSync.syncStatus).toBe('synced');
+  });
+
+  it('cancels in-flight sync on sign-out, clears user & lastSyncedAt, and keeps local data intact', async () => {
+    let resolveLoad!: (val: Partial<CloudProgressPayload> | null) => void;
+    const mock = createMockSyncAdapter(true);
+    mock.loadProgressMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+
+    const { result } = renderHook(() => useCombinedSyncHarness(), {
+      wrapper: createWrapper(mock.adapter),
+    });
+
+    act(() => {
+      result.current.worship.toggleSalat('fajr');
+    });
+
+    act(() => {
+      mock.emitAuth({ uid: 'user-1', email: null, displayName: 'Amina' });
+    });
+
+    expect(result.current.authSync.syncStatus).toBe('syncing');
+
+    // Sign out before loadProgress resolves
+    act(() => {
+      mock.emitAuth(null);
+    });
+
+    expect(result.current.authSync.user).toBeNull();
+    expect(result.current.authSync.lastSyncedAt).toBeNull();
+    expect(result.current.authSync.syncStatus).toBe('local');
+
+    // Resolving stale loadProgress must not overwrite or push
+    await act(async () => {
+      resolveLoad({
+        reading: {
+          bookmarks: [
+            { verseKey: '114:1', surah: 114, ayah: 1, surahName: 'An-Nas', savedAt: 9999 },
+          ],
+          lastRead: null,
+        },
+      });
+      await Promise.resolve();
+    });
+
+    expect(mock.saveProgressMock).not.toHaveBeenCalled();
+    expect(result.current.worship.todayRecord.prayers.fajr).toBe(true);
+    expect(result.current.bookmarks.bookmarks).toEqual([]);
+  });
+
+  it('transitions cleanly to error on remote failure and recovers via syncNow()', async () => {
+    const mock = createMockSyncAdapter(true);
+    mock.loadProgressMock.mockRejectedValueOnce(new Error('Network offline'));
+
+    const { result } = renderHook(() => useCombinedSyncHarness(), {
+      wrapper: createWrapper(mock.adapter),
+    });
+
+    await act(async () => {
+      mock.emitAuth({ uid: 'user-1', email: null, displayName: 'Amina' });
+      await Promise.resolve();
+    });
+
+    expect(result.current.authSync.syncStatus).toBe('error');
+    expect(result.current.authSync.errorMessage).toBe('Network offline');
+
+    mock.loadProgressMock.mockResolvedValueOnce(null);
+    await act(async () => {
+      await result.current.authSync.syncNow();
+    });
+
+    expect(result.current.authSync.syncStatus).toBe('synced');
+    expect(result.current.authSync.errorMessage).toBeNull();
+  });
+
+  it('throws a clear error when useAuthSync is called outside AuthSyncProvider', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => renderHook(() => useAuthSync())).toThrow(
+      'useAuthSync must be used within an AuthSyncProvider',
+    );
+    spy.mockRestore();
+  });
+});
