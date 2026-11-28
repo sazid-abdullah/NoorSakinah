@@ -1,0 +1,462 @@
+import type { Lang } from '../i18n/translations';
+import type { ArabicScript } from '../store/preferences';
+import {
+  PACK_CHECKSUM_MANIFEST,
+  buildArabicSurahPackId,
+  buildArabicSurahUrl,
+  buildChaptersFallbackUrl,
+  buildChaptersPackId,
+  buildChaptersUrl,
+  buildTafsirSurahPackId,
+  buildTafsirSurahUrl,
+  buildTranslationSurahPackId,
+  buildTranslationSurahUrl,
+  getDefaultTranslationSlug,
+  stripHtmlToSafeText,
+} from './contentRegistry';
+import { IntegrityError } from './integrity';
+import { getPack, saveVerifiedPack } from './offlineDb';
+
+export interface SurahMeta {
+  id: number;
+  nameArabic: string;
+  nameSimple: string;
+  meaningEn: string;
+  revelationPlace: string;
+  versesCount: number;
+}
+
+export interface AyahItem {
+  surah: number;
+  ayah: number;
+  verseKey: string;
+  arabic: string;
+  translation: string;
+}
+
+export interface TafsirEntry {
+  surah: number;
+  ayah: number;
+  verseKey: string;
+  text: string;
+}
+
+export interface FetchResult<T> {
+  data: T;
+  fromCache: boolean;
+  packId: string;
+  sha256: string;
+}
+
+export interface ApiClientOptions {
+  fetchImpl?: typeof fetch;
+  expectedSha256?: string;
+  forceRefresh?: boolean;
+  translationSlug?: string;
+  manifest?: Readonly<Record<string, string>>;
+}
+
+interface StoredArabicVerse {
+  ayah: number;
+  text: string;
+}
+
+interface StoredTranslationVerse {
+  ayah: number;
+  text: string;
+}
+
+export function assertValidSurahNumber(surah: number): void {
+  if (!Number.isInteger(surah) || surah < 1 || surah > 114) {
+    throw new RangeError(
+      `Invalid surah number: ${surah}. Expected an integer between 1 and 114.`,
+    );
+  }
+}
+
+async function fetchRawText(url: string, fetchImpl?: typeof fetch): Promise<string> {
+  const fetcher = fetchImpl ?? globalThis.fetch;
+  if (typeof fetcher !== 'function') {
+    throw new Error('Fetch API is unavailable in this environment.');
+  }
+
+  const response = await fetcher(url);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} while fetching ${url}`);
+  }
+  return response.text();
+}
+
+function resolveExpectedSha256(
+  packId: string,
+  options?: ApiClientOptions,
+): string | undefined {
+  return (
+    options?.expectedSha256 ??
+    options?.manifest?.[packId] ??
+    PACK_CHECKSUM_MANIFEST[packId]
+  );
+}
+
+function parseQuranFoundationChapters(raw: string): SurahMeta[] {
+  const parsed = JSON.parse(raw) as {
+    chapters?: Array<{
+      id?: number;
+      name_arabic?: string;
+      name_simple?: string;
+      translated_name?: { name?: string };
+      revelation_place?: string;
+      verses_count?: number;
+    }>;
+  };
+
+  if (!Array.isArray(parsed?.chapters) || parsed.chapters.length === 0) {
+    throw new Error('Invalid chapters payload: expected non-empty chapters array.');
+  }
+
+  return parsed.chapters.map((ch) => {
+    const id = Number(ch.id);
+    if (!Number.isInteger(id) || id < 1 || id > 114) {
+      throw new Error(`Invalid chapter id in chapters payload: ${String(ch.id)}`);
+    }
+    return {
+      id,
+      nameArabic: String(ch.name_arabic ?? ''),
+      nameSimple: String(ch.name_simple ?? ''),
+      meaningEn: String(ch.translated_name?.name ?? ''),
+      revelationPlace: String(ch.revelation_place ?? ''),
+      versesCount: Number(ch.verses_count ?? 0),
+    };
+  });
+}
+
+function parseFallbackChapters(raw: string): SurahMeta[] {
+  const parsed = JSON.parse(raw) as {
+    chapters?: Array<{
+      chapter?: number;
+      id?: number;
+      arabicname?: string;
+      name_arabic?: string;
+      name?: string;
+      name_simple?: string;
+      englishname?: string;
+      translated_name?: { name?: string };
+      revelation?: string;
+      revelation_place?: string;
+      verses?: unknown[];
+      verses_count?: number;
+    }>;
+  };
+
+  if (!Array.isArray(parsed?.chapters) || parsed.chapters.length === 0) {
+    throw new Error('Invalid fallback chapters payload: expected non-empty chapters array.');
+  }
+
+  return parsed.chapters.map((ch) => {
+    const id = Number(ch.chapter ?? ch.id);
+    if (!Number.isInteger(id) || id < 1 || id > 114) {
+      throw new Error(`Invalid chapter id in fallback chapters payload: ${String(id)}`);
+    }
+    return {
+      id,
+      nameArabic: String(ch.arabicname ?? ch.name_arabic ?? ''),
+      nameSimple: String(ch.name ?? ch.name_simple ?? ''),
+      meaningEn: String(ch.englishname ?? ch.translated_name?.name ?? ''),
+      revelationPlace: String(ch.revelation ?? ch.revelation_place ?? ''),
+      versesCount: Array.isArray(ch.verses)
+        ? ch.verses.length
+        : Number(ch.verses_count ?? 0),
+    };
+  });
+}
+
+function parseArabicVerses(raw: string, script: ArabicScript): StoredArabicVerse[] {
+  const parsed = JSON.parse(raw) as {
+    verses?: Array<{
+      id?: number;
+      verse_key?: string;
+      text_indopak?: string;
+      text_uthmani?: string;
+      text?: string;
+    }>;
+  };
+
+  if (!Array.isArray(parsed?.verses) || parsed.verses.length === 0) {
+    throw new Error('Invalid Arabic verses payload: expected non-empty verses array.');
+  }
+
+  return parsed.verses.map((verse, idx) => {
+    const keyParts = typeof verse.verse_key === 'string' ? verse.verse_key.split(':') : [];
+    const parsedAyah = keyParts.length === 2 ? Number(keyParts[1]) : idx + 1;
+    const ayah = Number.isInteger(parsedAyah) && parsedAyah > 0 ? parsedAyah : idx + 1;
+    const rawText =
+      script === 'indopak'
+        ? (verse.text_indopak ?? verse.text_uthmani ?? verse.text ?? '')
+        : (verse.text_uthmani ?? verse.text_indopak ?? verse.text ?? '');
+
+    return {
+      ayah,
+      text: stripHtmlToSafeText(String(rawText)),
+    };
+  });
+}
+
+function parseTranslationVerses(raw: string): StoredTranslationVerse[] {
+  const parsed = JSON.parse(raw) as {
+    chapter?: Array<{ verse?: number; text?: string }>;
+    verses?: Array<{ verse?: number; ayah?: number; text?: string }>;
+  };
+
+  const rows = Array.isArray(parsed?.chapter)
+    ? parsed.chapter
+    : Array.isArray(parsed?.verses)
+      ? parsed.verses
+      : null;
+
+  if (!rows || rows.length === 0) {
+    throw new Error('Invalid translation payload: expected non-empty chapter array.');
+  }
+
+  return rows.map((row, idx) => {
+    const candidateAyah = Number(row.verse ?? ('ayah' in row ? row.ayah : undefined) ?? idx + 1);
+    const ayah =
+      Number.isInteger(candidateAyah) && candidateAyah > 0 ? candidateAyah : idx + 1;
+    return {
+      ayah,
+      text: stripHtmlToSafeText(String(row.text ?? '')),
+    };
+  });
+}
+
+function parseTafsirEntries(raw: string, surah: number): TafsirEntry[] {
+  const parsed = JSON.parse(raw) as {
+    ayahs?: Array<{ surah?: number; ayah?: number; text?: string }>;
+  };
+
+  if (!Array.isArray(parsed?.ayahs) || parsed.ayahs.length === 0) {
+    throw new Error('Invalid tafsir payload: expected non-empty ayahs array.');
+  }
+
+  return parsed.ayahs.map((entry, idx) => {
+    const ayah = Number(entry.ayah ?? idx + 1);
+    return {
+      surah: Number(entry.surah ?? surah),
+      ayah,
+      verseKey: `${surah}:${ayah}`,
+      text: stripHtmlToSafeText(String(entry.text ?? '')),
+    };
+  });
+}
+
+/**
+ * Fetches the 114-surah chapter index cache-first from IndexedDB,
+ * falling back to `fawazahmed0/quran-api@1/info.min.json` if Quran Foundation fails.
+ */
+export async function fetchSurahList(
+  options?: ApiClientOptions,
+): Promise<FetchResult<SurahMeta[]>> {
+  const packId = buildChaptersPackId();
+
+  if (!options?.forceRefresh) {
+    const cached = await getPack<SurahMeta[]>(packId);
+    if (cached) {
+      return {
+        data: cached.data,
+        fromCache: true,
+        packId,
+        sha256: cached.sha256,
+      };
+    }
+  }
+
+  const expectedSha256 = resolveExpectedSha256(packId, options);
+
+  try {
+    const rawPayload = await fetchRawText(buildChaptersUrl(), options?.fetchImpl);
+    const saved = await saveVerifiedPack<SurahMeta[]>({
+      id: packId,
+      kind: 'quran',
+      lang: 'en',
+      version: '1',
+      rawPayload,
+      expectedSha256,
+      parse: parseQuranFoundationChapters,
+    });
+    return {
+      data: saved.data,
+      fromCache: false,
+      packId,
+      sha256: saved.sha256,
+    };
+  } catch (primaryErr) {
+    if (primaryErr instanceof IntegrityError) {
+      throw primaryErr;
+    }
+
+    const fallbackRaw = await fetchRawText(
+      buildChaptersFallbackUrl(),
+      options?.fetchImpl,
+    );
+    const saved = await saveVerifiedPack<SurahMeta[]>({
+      id: packId,
+      kind: 'quran',
+      lang: 'en',
+      version: '1',
+      rawPayload: fallbackRaw,
+      expectedSha256,
+      parse: parseFallbackChapters,
+    });
+    return {
+      data: saved.data,
+      fromCache: false,
+      packId,
+      sha256: saved.sha256,
+    };
+  }
+}
+
+/**
+ * Fetches Arabic verses (by script) and translation (by language/slug) cache-first,
+ * verifies and persists each pack separately, and merges them by verse number.
+ */
+export async function fetchSurahVerses(
+  surah: number,
+  script: ArabicScript,
+  lang: Lang,
+  options?: ApiClientOptions,
+): Promise<FetchResult<AyahItem[]>> {
+  assertValidSurahNumber(surah);
+
+  const arabicPackId = buildArabicSurahPackId(surah, script);
+  const translationSlug = options?.translationSlug ?? getDefaultTranslationSlug(lang);
+  const translationPackId = buildTranslationSurahPackId(translationSlug, surah);
+
+  let arabicVerses: StoredArabicVerse[];
+  let arabicFromCache = false;
+  let arabicSha256 = '';
+
+  const cachedArabic = options?.forceRefresh
+    ? null
+    : await getPack<StoredArabicVerse[]>(arabicPackId);
+
+  if (cachedArabic) {
+    arabicVerses = cachedArabic.data;
+    arabicFromCache = true;
+    arabicSha256 = cachedArabic.sha256;
+  } else {
+    const rawArabic = await fetchRawText(
+      buildArabicSurahUrl(surah, script),
+      options?.fetchImpl,
+    );
+    const savedArabic = await saveVerifiedPack<StoredArabicVerse[]>({
+      id: arabicPackId,
+      kind: 'quran',
+      lang: 'ar',
+      version: '1',
+      rawPayload: rawArabic,
+      expectedSha256: resolveExpectedSha256(arabicPackId, options),
+      parse: (raw) => parseArabicVerses(raw, script),
+    });
+    arabicVerses = savedArabic.data;
+    arabicSha256 = savedArabic.sha256;
+  }
+
+  let translationVerses: StoredTranslationVerse[];
+  let translationFromCache = false;
+  let translationSha256 = '';
+
+  const cachedTranslation = options?.forceRefresh
+    ? null
+    : await getPack<StoredTranslationVerse[]>(translationPackId);
+
+  if (cachedTranslation) {
+    translationVerses = cachedTranslation.data;
+    translationFromCache = true;
+    translationSha256 = cachedTranslation.sha256;
+  } else {
+    const rawTranslation = await fetchRawText(
+      buildTranslationSurahUrl(translationSlug, surah),
+      options?.fetchImpl,
+    );
+    const savedTranslation = await saveVerifiedPack<StoredTranslationVerse[]>({
+      id: translationPackId,
+      kind: 'translation',
+      lang,
+      version: '1',
+      rawPayload: rawTranslation,
+      expectedSha256: resolveExpectedSha256(translationPackId, options),
+      parse: parseTranslationVerses,
+    });
+    translationVerses = savedTranslation.data;
+    translationSha256 = savedTranslation.sha256;
+  }
+
+  const translationByAyah = new Map<number, string>();
+  for (const item of translationVerses) {
+    translationByAyah.set(item.ayah, item.text);
+  }
+
+  const merged: AyahItem[] = arabicVerses.map((v) => ({
+    surah,
+    ayah: v.ayah,
+    verseKey: `${surah}:${v.ayah}`,
+    arabic: v.text,
+    translation: translationByAyah.get(v.ayah) ?? '',
+  }));
+
+  return {
+    data: merged,
+    fromCache: arabicFromCache && translationFromCache,
+    packId: `${arabicPackId}+${translationPackId}`,
+    sha256: translationSha256 || arabicSha256,
+  };
+}
+
+/**
+ * Fetches surah tafsir cache-first from `spa5k/tafsir_api@v1.2.3`,
+ * sanitizing all HTML before persisting into IndexedDB.
+ */
+export async function fetchSurahTafsir(
+  surah: number,
+  tafsirSlug: string,
+  options?: ApiClientOptions,
+): Promise<FetchResult<TafsirEntry[]>> {
+  assertValidSurahNumber(surah);
+
+  const packId = buildTafsirSurahPackId(tafsirSlug, surah);
+
+  if (!options?.forceRefresh) {
+    const cached = await getPack<TafsirEntry[]>(packId);
+    if (cached) {
+      return {
+        data: cached.data,
+        fromCache: true,
+        packId,
+        sha256: cached.sha256,
+      };
+    }
+  }
+
+  const rawPayload = await fetchRawText(
+    buildTafsirSurahUrl(tafsirSlug, surah),
+    options?.fetchImpl,
+  );
+
+  const lang: Lang = tafsirSlug.startsWith('bn-') ? 'bn' : 'en';
+  const saved = await saveVerifiedPack<TafsirEntry[]>({
+    id: packId,
+    kind: 'tafsir',
+    lang,
+    version: '1',
+    rawPayload,
+    expectedSha256: resolveExpectedSha256(packId, options),
+    parse: (raw) => parseTafsirEntries(raw, surah),
+  });
+
+  return {
+    data: saved.data,
+    fromCache: false,
+    packId,
+    sha256: saved.sha256,
+  };
+}

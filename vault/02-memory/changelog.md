@@ -14,3 +14,6 @@
 
 ## Step 3A — SHA-256 Integrity Verifier & IndexedDB Offline Pack Store (2026-11-28)
 - Added `src/services/integrity.ts` (Web Crypto SHA-256 verification) and `src/services/offlineDb.ts` (zero-runtime-dependency IndexedDB pack store `noorsakinah_offline_v1`), verified by `src/tests/offlineStorage.test.ts` with `fake-indexeddb`.
+
+## Step 3B — Content Pack Registry & Verified Quran/Tafsir API Service (2026-11-28)
+- Added `src/services/contentRegistry.ts` (`TRANSLATION_EDITIONS`, `TAFSIR_EDITIONS`, URL/packId builders, `stripHtmlToSafeText`) and `src/services/quranApi.ts` (cache-first, SHA-256-verified `fetchSurahList`, `fetchSurahVerses`, `fetchSurahTafsir`), verified by `src/tests/quranApi.test.ts`.

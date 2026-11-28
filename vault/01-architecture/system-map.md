@@ -10,6 +10,8 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/i18n/translations.ts` — Bilingual (`en` / `bn`) dictionary and `t(lang, key)` helper with English fallback.
 - `src/services/integrity.ts` — Web Crypto SHA-256 integrity verifier (`IntegrityError`, `normalizeSha256`, `sha256Hex`, `verifySha256`).
 - `src/services/offlineDb.ts` — Zero-runtime-dependency IndexedDB offline pack store (`noorsakinah_offline_v1`, store `packs`) enforcing SHA-256 verification and JSON parsing before persistence (`saveVerifiedPack`, `getPack`, `listPacks`, `deletePack`, `getTotalStoredBytes`, `clearAllPacks`, `closeOfflineDb`).
+- `src/services/contentRegistry.ts` — Language-keyed Content Pack Registry (`TRANSLATION_EDITIONS`, `TAFSIR_EDITIONS` for `bn`/`en`), locked API base URLs, `PACK_CHECKSUM_MANIFEST`, deterministic URL/packId builders, and `stripHtmlToSafeText` sanitizer.
+- `src/services/quranApi.ts` — Cache-first, SHA-256-verified Quran/Translation/Tafsir API client (`fetchSurahList` with `info.min.json` fallback, `fetchSurahVerses`, `fetchSurahTafsir`, `assertValidSurahNumber`) backed by `offlineDb.ts`.
 - `src/store/preferences.tsx` — `PreferencesProvider` and `usePreferences()` managing `theme`, `lang`, and `arabicScript` in `localStorage` (`noorsakinah_prefs_v1`) and syncing `data-theme` and `lang` on `<html>`.
 - `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>`.
 - `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with hash routing (`#/...`), brand header, quick toggles, inline SVG icons, and Settings controls.
@@ -17,6 +19,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/app.test.tsx` — Component tests for 5-tab navigation, hash routing, language/theme toggles, and Settings controls.
 - `src/tests/offlineStorage.test.ts` — Unit tests for `integrity.ts` and `offlineDb.ts` using `fake-indexeddb/auto` against `jsdom`.
 - `src/tests/preferences.test.tsx` — Unit/component tests for `i18n` fallback and `PreferencesProvider` persistence/sanitization.
+- `src/tests/quranApi.test.ts` — Unit tests for `contentRegistry.ts` and `quranApi.ts` with mocked `fetchImpl` and `fake-indexeddb/auto`.
 - `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).
 - `GEMINI.md` — Locked engineering invariants and verification gate.
