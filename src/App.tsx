@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
 import { t, type TranslationKey } from './i18n/translations';
+import { AUDIO_RECITERS } from './services/audioRegistry';
+import { useAudioPlayer } from './store/audioPlayer';
 import { usePreferences } from './store/preferences';
 import { QuranView } from './views/QuranView';
 
@@ -32,7 +35,7 @@ const TABS: readonly TabMeta[] = [
 ];
 
 function parseRouteFromHash(hash: string): ParsedRoute {
-  const cleaned = hash.replace(/^#\/?/, '').trim();
+  const cleaned = hash.replace(/^#\/?/, '').trim().replace(/\/+$/, '');
   const [rawTab = '', rawParam = '', ...rest] = cleaned.split('/');
   const tabLower = rawTab.toLowerCase();
 
@@ -110,6 +113,8 @@ function ThemeIcon({ isDark }: { isDark: boolean }) {
 
 export function App({ fetchImpl }: AppProps = {}) {
   const { prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript } = usePreferences();
+  const { currentTrack, reciterId, autoAdvance, setReciterId, setAutoAdvance } =
+    useAudioPlayer();
   const [route, setRoute] = useState<ParsedRoute>(() =>
     parseRouteFromHash(window.location.hash),
   );
@@ -138,9 +143,7 @@ export function App({ fetchImpl }: AppProps = {}) {
       window.location.hash = nextHash;
     }
     setRoute({ tab, surah: null });
-    if (tab !== 'quran') {
-      setTafsirTarget(null);
-    }
+    setTafsirTarget(null);
   }, []);
 
   const handleSelectSurah = useCallback((surah: number | null) => {
@@ -158,10 +161,14 @@ export function App({ fetchImpl }: AppProps = {}) {
     setTafsirTarget({ surah, ayah, surahName });
   }, []);
 
+  const handleCloseTafsir = useCallback(() => {
+    setTafsirTarget(null);
+  }, []);
+
   const currentTabMeta = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
 
   return (
-    <div className="app-layout">
+    <div className={currentTrack !== null ? 'app-layout has-audio-bar' : 'app-layout'}>
       <header className="app-header">
         <div className="header-inner">
           <div className="brand">
@@ -305,6 +312,45 @@ export function App({ fetchImpl }: AppProps = {}) {
                 </div>
               </div>
 
+              <div className="settings-group">
+                <span className="settings-label">{t(prefs.lang, 'audioReciterLabel')}</span>
+                <div className="reciter-grid" role="group" aria-label={t(prefs.lang, 'audioReciterLabel')}>
+                  {AUDIO_RECITERS.map((reciter) => (
+                    <button
+                      key={reciter.id}
+                      type="button"
+                      className="segment-btn"
+                      aria-pressed={reciterId === reciter.id}
+                      onClick={() => setReciterId(reciter.id)}
+                    >
+                      {prefs.lang === 'bn' ? reciter.nameBn : reciter.nameEn}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="settings-group">
+                <span className="settings-label">{t(prefs.lang, 'audioAutoAdvanceLabel')}</span>
+                <div className="segmented-control" role="group" aria-label={t(prefs.lang, 'audioAutoAdvanceLabel')}>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={autoAdvance}
+                    onClick={() => setAutoAdvance(true)}
+                  >
+                    {t(prefs.lang, 'audioAutoAdvanceOn')}
+                  </button>
+                  <button
+                    type="button"
+                    className="segment-btn"
+                    aria-pressed={!autoAdvance}
+                    onClick={() => setAutoAdvance(false)}
+                  >
+                    {t(prefs.lang, 'audioAutoAdvanceOff')}
+                  </button>
+                </div>
+              </div>
+
               <div className="sync-card">
                 <span className="sync-card-title">{t(prefs.lang, 'syncStatusLabel')}</span>
                 <p className="sync-card-text">{t(prefs.lang, 'optionalSyncStatus')}</p>
@@ -329,9 +375,11 @@ export function App({ fetchImpl }: AppProps = {}) {
         ))}
       </nav>
 
+      <AudioPlayerBar />
+
       <TafsirDrawer
         target={tafsirTarget}
-        onClose={() => setTafsirTarget(null)}
+        onClose={handleCloseTafsir}
         fetchImpl={fetchImpl}
       />
     </div>

@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllPacks, closeOfflineDb } from '../services/offlineDb';
+import { AudioPlayerProvider, type AudioElementLike } from '../store/audioPlayer';
 import {
   BOOKMARKS_STORAGE_KEY,
   BookmarksProvider,
@@ -9,6 +10,18 @@ import {
 } from '../store/bookmarks';
 import { PreferencesProvider, usePreferences } from '../store/preferences';
 import { QuranView, type QuranViewProps } from '../views/QuranView';
+
+function createFakeAudio(): AudioElementLike {
+  return {
+    src: '',
+    paused: true,
+    play: () => Promise.resolve(),
+    pause: () => {},
+    load: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -231,7 +244,9 @@ describe('QuranView', () => {
     render(
       <PreferencesProvider>
         <BookmarksProvider>
-          <QuranView fetchImpl={fetchMock} />
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <QuranView fetchImpl={fetchMock} />
+          </AudioPlayerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,
     );
@@ -261,10 +276,12 @@ describe('QuranView', () => {
     render(
       <PreferencesProvider>
         <BookmarksProvider>
-          <QuranWithPrefsControls
-            fetchImpl={fetchMock}
-            onOpenTafsir={onOpenTafsir}
-          />
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <QuranWithPrefsControls
+              fetchImpl={fetchMock}
+              onOpenTafsir={onOpenTafsir}
+            />
+          </AudioPlayerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,
     );
@@ -322,7 +339,9 @@ describe('QuranView', () => {
     render(
       <PreferencesProvider>
         <BookmarksProvider>
-          <QuranView fetchImpl={flakyFetch} />
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <QuranView fetchImpl={flakyFetch} />
+          </AudioPlayerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,
     );
@@ -335,5 +354,35 @@ describe('QuranView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('Al-Fatihah')).toBeTruthy();
+  });
+
+  it('plays an ayah, highlights it with data-active="true", and toggles Play/Pause', async () => {
+    const fetchMock = createMockFetch();
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <QuranView selectedSurah={1} fetchImpl={fetchMock} />
+          </AudioPlayerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    await screen.findByText(
+      'In the name of Allah, the Entirely Merciful, the Especially Merciful.',
+    );
+
+    const playBtn = screen.getByRole('button', { name: 'Play' });
+    fireEvent.click(playBtn);
+
+    const pauseBtn = await screen.findByRole('button', { name: 'Pause' });
+    expect(pauseBtn).toBeTruthy();
+
+    const activeCard = pauseBtn.closest('li');
+    expect(activeCard?.getAttribute('data-active')).toBe('true');
+    expect(activeCard?.classList.contains('ayah-card-active')).toBe(true);
+
+    fireEvent.click(pauseBtn);
+    expect(await screen.findByRole('button', { name: 'Play' })).toBeTruthy();
   });
 });

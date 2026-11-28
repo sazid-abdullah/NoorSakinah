@@ -2,9 +2,26 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearAllPacks } from '../services/offlineDb';
+import {
+  AUDIO_STORAGE_KEY,
+  AudioPlayerProvider,
+  type AudioElementLike,
+} from '../store/audioPlayer';
 import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
 import App from '../App';
+
+function createFakeAudio(): AudioElementLike {
+  return {
+    src: '',
+    paused: true,
+    play: () => Promise.resolve(),
+    pause: () => {},
+    load: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+}
 
 function createMockFetch(): typeof fetch {
   return (async (input: RequestInfo | URL) => {
@@ -61,7 +78,9 @@ function renderApp(fetchImpl: typeof fetch = createMockFetch()) {
   return render(
     <PreferencesProvider>
       <BookmarksProvider>
-        <App fetchImpl={fetchImpl} />
+        <AudioPlayerProvider createAudio={createFakeAudio}>
+          <App fetchImpl={fetchImpl} />
+        </AudioPlayerProvider>
       </BookmarksProvider>
     </PreferencesProvider>,
   );
@@ -146,11 +165,35 @@ describe('App', () => {
     });
     expect(screen.getByRole('heading', { name: 'Al-Fatihah' })).toBeTruthy();
 
+    window.location.hash = '#/quran/1/';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Al-Fatihah' })).toBeTruthy();
+    });
+
     window.location.hash = '#/quran/999';
     fireEvent(window, new HashChangeEvent('hashchange'));
 
     await waitFor(() => {
       expect(screen.getByRole('searchbox', { name: 'Search surahs' })).toBeTruthy();
+    });
+  });
+
+  it('updates Reciter and Auto-Advance in Settings and persists to localStorage', () => {
+    window.location.hash = '#/settings';
+    renderApp();
+
+    const reciterGroup = screen.getByRole('group', { name: 'Reciter' });
+    fireEvent.click(within(reciterGroup).getByRole('button', { name: 'Mahmoud Khalil Al-Husary' }));
+
+    const autoAdvanceGroup = screen.getByRole('group', { name: 'Auto-advance to next ayah' });
+    fireEvent.click(within(autoAdvanceGroup).getByRole('button', { name: 'Off' }));
+
+    const savedAudioPrefs = JSON.parse(window.localStorage.getItem(AUDIO_STORAGE_KEY) ?? '{}');
+    expect(savedAudioPrefs).toEqual({
+      reciterId: 'husary',
+      autoAdvance: false,
     });
   });
 });

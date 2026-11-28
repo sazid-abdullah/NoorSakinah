@@ -5,7 +5,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 
 ## Current Structure
 - `index.html` — Root HTML document (`title: NoorSakinah`), favicon (`./logo.png`), non-blocking Google Fonts (`Amiri`, `Noto Sans Bengali`), loads `./css/style.css` and `/src/main.tsx`.
-- `css/style.css` — Vanilla CSS stylesheet defining `:root` (Cream Light) and `[data-theme="dark"]` (Midnight Emerald) tokens, font variables (`--font-ui`, `--font-bn`, `--font-ar`), responsive header/desktop pill nav, mobile bottom tab bar with safe-area padding, button primitives, Quran browser/reader, slide-up `TafsirDrawer`, and Settings controls.
+- `css/style.css` — Vanilla CSS stylesheet defining `:root` (Cream Light) and `[data-theme="dark"]` (Midnight Emerald) tokens, font variables (`--font-ui`, `--font-bn`, `--font-ar`), responsive header/desktop pill nav, mobile bottom tab bar with safe-area padding, button primitives, Quran browser/reader with `.ayah-card-active`, persistent `.audio-player-bar`, slide-up `TafsirDrawer`, and Settings controls including `.reciter-grid`.
 - `public/` — Static assets (`logo.png`, `.gitkeep`).
 - `src/i18n/translations.ts` — Bilingual (`en` / `bn`) dictionary and `t(lang, key)` helper with English fallback.
 - `src/services/integrity.ts` — Web Crypto SHA-256 integrity verifier (`IntegrityError`, `normalizeSha256`, `sha256Hex`, `verifySha256`).
@@ -16,12 +16,14 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/store/preferences.tsx` — `PreferencesProvider` and `usePreferences()` managing `theme`, `lang`, and `arabicScript` in `localStorage` (`noorsakinah_prefs_v1`) and syncing `data-theme` and `lang` on `<html>`.
 - `src/store/bookmarks.tsx` — `BookmarksProvider` and `useBookmarks()` managing ayah bookmarks and last-read state in `localStorage` (`noorsakinah_reading_v1`).
 - `src/store/audioPlayer.tsx` — `AudioPlayerProvider` and `useAudioPlayer()` managing ayah-by-ayah playback, auto-advance, `localStorage` reciter persistence (`noorsakinah_audio_v1`), and Media Session API integration.
-- `src/views/QuranView.tsx` — Searchable 114-surah browser and bilingual ayah reader with bookmarking and `onOpenTafsir` integration.
+- `src/views/QuranView.tsx` — Searchable 114-surah browser and bilingual ayah reader with bookmarking, `Play Surah` / per-ayah `Play`/`Pause` controls, active-ayah highlighting, and `onOpenTafsir` integration.
+- `src/components/AudioPlayerBar.tsx` — Persistent accessible audio player bar displaying active surah/ayah, localized reciter name, loading/error status, and Prev/Play-Pause-Retry/Next/Stop controls.
 - `src/components/TafsirDrawer.tsx` — Accessible slide-up tafsir sheet with language-matched edition switcher, safe plain-text rendering, cache badge, and retry/escape/backdrop handling.
-- `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>` and `<BookmarksProvider>`.
-- `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with `#/...` and `#/quran/:surah` hash routing, `QuranView`, `TafsirDrawer`, brand header, quick toggles, inline SVG icons, and Settings controls.
+- `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>`, `<BookmarksProvider>`, and `<AudioPlayerProvider>`.
+- `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with `#/...` and `#/quran/:surah` hash routing, `QuranView`, `AudioPlayerBar`, `TafsirDrawer`, brand header, quick toggles, inline SVG icons, and Settings controls (including Reciter and Auto-Advance).
 - `src/tests/setup.ts` — Vitest + `@testing-library/react` `cleanup()` setup.
-- `src/tests/app.test.tsx` — Component tests for 5-tab navigation, `#/quran/:surah` deep-linking/fallback, language/theme toggles, and Settings controls.
+- `src/tests/app.test.tsx` — Component tests for 5-tab navigation, `#/quran/:surah` deep-linking/fallback (including trailing slash), language/theme toggles, and Settings controls (including Reciter & Auto-Advance).
+- `src/tests/audioPlayerBar.test.tsx` — Component tests for `AudioPlayerBar` playback controls, Next/Prev stepping, Stop dismissal, and Bangla localization.
 - `src/tests/offlineStorage.test.ts` — Unit tests for `integrity.ts` and `offlineDb.ts` using `fake-indexeddb/auto` against `jsdom`.
 - `src/tests/preferences.test.tsx` — Unit/component tests for `i18n` fallback and `PreferencesProvider` persistence/sanitization.
 - `src/tests/quranApi.test.ts` — Unit tests for `contentRegistry.ts` and `quranApi.ts` with mocked `fetchImpl` and `fake-indexeddb/auto`.

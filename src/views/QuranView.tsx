@@ -6,6 +6,7 @@ import {
   type AyahItem,
   type SurahMeta,
 } from '../services/quranApi';
+import { useAudioPlayer } from '../store/audioPlayer';
 import { useBookmarks } from '../store/bookmarks';
 import { usePreferences } from '../store/preferences';
 
@@ -25,6 +26,7 @@ export function QuranView({
   const { prefs } = usePreferences();
   const { bookmarks, lastRead, isBookmarked, toggleBookmark, setLastRead } =
     useBookmarks();
+  const { status, isActiveAyah, playAyah, togglePlayPause } = useAudioPlayer();
 
   const isControlled = selectedSurah !== undefined;
   const [internalSurah, setInternalSurah] = useState<number | null>(null);
@@ -88,6 +90,7 @@ export function QuranView({
     let cancelled = false;
     setVersesLoading(true);
     setVersesError(false);
+    setVersesFromCache(false);
 
     fetchSurahVerses(activeSurah, prefs.arabicScript, prefs.lang, { fetchImpl })
       .then((result) => {
@@ -158,11 +161,28 @@ export function QuranView({
             {t(prefs.lang, 'quranBackToSurahs')}
           </button>
 
-          {versesFromCache && (
-            <span className="status-badge">
-              {t(prefs.lang, 'quranCachedBadge')}
-            </span>
-          )}
+          <div className="quran-reader-toolbar-actions">
+            {versesFromCache && (
+              <span className="status-badge">
+                {t(prefs.lang, 'quranCachedBadge')}
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={verses.length === 0}
+              onClick={() =>
+                playAyah({
+                  surah: activeSurah,
+                  ayah: 1,
+                  totalAyahs: verses.length,
+                  surahName: activeSurahName,
+                })
+              }
+            >
+              {t(prefs.lang, 'audioPlaySurah')}
+            </button>
+          </div>
         </div>
 
         <header className="quran-surah-header">
@@ -202,11 +222,41 @@ export function QuranView({
           <ol className="ayah-list">
             {verses.map((ayah) => {
               const bookmarked = isBookmarked(ayah.verseKey);
+              const isActive = isActiveAyah(ayah.surah, ayah.ayah);
+              const isPlayingOrLoading =
+                isActive && (status === 'playing' || status === 'loading');
+
               return (
-                <li key={ayah.verseKey} className="ayah-card">
+                <li
+                  key={ayah.verseKey}
+                  className={isActive ? 'ayah-card ayah-card-active' : 'ayah-card'}
+                  data-active={isActive ? 'true' : undefined}
+                >
                   <div className="ayah-card-header">
                     <span className="ayah-verse-key">{ayah.verseKey}</span>
                     <div className="ayah-actions">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        aria-pressed={isActive}
+                        onClick={() => {
+                          if (isActive) {
+                            togglePlayPause();
+                          } else {
+                            playAyah({
+                              surah: ayah.surah,
+                              ayah: ayah.ayah,
+                              totalAyahs: verses.length,
+                              surahName: activeSurahName,
+                            });
+                          }
+                        }}
+                      >
+                        {t(
+                          prefs.lang,
+                          isPlayingOrLoading ? 'audioPause' : 'audioPlay',
+                        )}
+                      </button>
                       <button
                         type="button"
                         className="btn-ghost"
