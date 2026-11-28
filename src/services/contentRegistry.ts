@@ -97,6 +97,10 @@ export function buildChaptersPackId(): string {
   return 'quran-chapters-v1';
 }
 
+export function buildChaptersFallbackPackId(): string {
+  return 'quran-chapters-fallback-v1';
+}
+
 export function buildArabicSurahPackId(surah: number, script: ArabicScript): string {
   return `quran-arabic-${script}-${surah}-v1`;
 }

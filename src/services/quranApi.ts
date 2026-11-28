@@ -4,6 +4,7 @@ import {
   PACK_CHECKSUM_MANIFEST,
   buildArabicSurahPackId,
   buildArabicSurahUrl,
+  buildChaptersFallbackPackId,
   buildChaptersFallbackUrl,
   buildChaptersPackId,
   buildChaptersUrl,
@@ -51,6 +52,8 @@ export interface FetchResult<T> {
 export interface ApiClientOptions {
   fetchImpl?: typeof fetch;
   expectedSha256?: string;
+  expectedArabicSha256?: string;
+  expectedTranslationSha256?: string;
   forceRefresh?: boolean;
   translationSlug?: string;
   manifest?: Readonly<Record<string, string>>;
@@ -90,9 +93,10 @@ async function fetchRawText(url: string, fetchImpl?: typeof fetch): Promise<stri
 function resolveExpectedSha256(
   packId: string,
   options?: ApiClientOptions,
+  explicitSha256?: string,
 ): string | undefined {
   return (
-    options?.expectedSha256 ??
+    explicitSha256 ??
     options?.manifest?.[packId] ??
     PACK_CHECKSUM_MANIFEST[packId]
   );
@@ -269,7 +273,11 @@ export async function fetchSurahList(
     }
   }
 
-  const expectedSha256 = resolveExpectedSha256(packId, options);
+  const expectedSha256 = resolveExpectedSha256(
+    packId,
+    options,
+    options?.expectedSha256,
+  );
 
   try {
     const rawPayload = await fetchRawText(buildChaptersUrl(), options?.fetchImpl);
@@ -297,13 +305,18 @@ export async function fetchSurahList(
       buildChaptersFallbackUrl(),
       options?.fetchImpl,
     );
+    const fallbackExpectedSha256 = resolveExpectedSha256(
+      buildChaptersFallbackPackId(),
+      options,
+      undefined,
+    );
     const saved = await saveVerifiedPack<SurahMeta[]>({
       id: packId,
       kind: 'quran',
       lang: 'en',
       version: '1',
       rawPayload: fallbackRaw,
-      expectedSha256,
+      expectedSha256: fallbackExpectedSha256,
       parse: parseFallbackChapters,
     });
     return {
@@ -354,7 +367,11 @@ export async function fetchSurahVerses(
       lang: 'ar',
       version: '1',
       rawPayload: rawArabic,
-      expectedSha256: resolveExpectedSha256(arabicPackId, options),
+      expectedSha256: resolveExpectedSha256(
+        arabicPackId,
+        options,
+        options?.expectedArabicSha256,
+      ),
       parse: (raw) => parseArabicVerses(raw, script),
     });
     arabicVerses = savedArabic.data;
@@ -384,7 +401,11 @@ export async function fetchSurahVerses(
       lang,
       version: '1',
       rawPayload: rawTranslation,
-      expectedSha256: resolveExpectedSha256(translationPackId, options),
+      expectedSha256: resolveExpectedSha256(
+        translationPackId,
+        options,
+        options?.expectedTranslationSha256,
+      ),
       parse: parseTranslationVerses,
     });
     translationVerses = savedTranslation.data;
@@ -449,7 +470,11 @@ export async function fetchSurahTafsir(
     lang,
     version: '1',
     rawPayload,
-    expectedSha256: resolveExpectedSha256(packId, options),
+    expectedSha256: resolveExpectedSha256(
+      packId,
+      options,
+      options?.expectedSha256,
+    ),
     parse: (raw) => parseTafsirEntries(raw, surah),
   });
 

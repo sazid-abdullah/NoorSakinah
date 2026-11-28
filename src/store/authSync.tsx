@@ -53,6 +53,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [initialMergeDoneUid, setInitialMergeDoneUid] = useState<string | null>(null);
 
   const worshipRef = useRef<WorshipState>(worshipState);
   worshipRef.current = worshipState;
@@ -117,6 +118,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
         }
 
         initialMergeDoneUidRef.current = uid;
+        setInitialMergeDoneUid(uid);
         setLastSyncedAt(syncedAt);
         setSyncStatus('synced');
       } catch (err: unknown) {
@@ -137,6 +139,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
       initialMergeDoneUidRef.current = null;
       syncSeqRef.current += 1;
       setUser(null);
+      setInitialMergeDoneUid(null);
       setLastSyncedAt(null);
       setErrorMessage(null);
       setSyncStatus('unconfigured');
@@ -154,6 +157,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
         initialMergeDoneUidRef.current = null;
         lastPushedSnapshotRef.current = null;
         setUser(null);
+        setInitialMergeDoneUid(null);
         setLastSyncedAt(null);
         setErrorMessage(null);
         setSyncStatus('local');
@@ -165,6 +169,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
         initialMergeDoneUidRef.current = null;
         lastPushedSnapshotRef.current = null;
         setUser(nextUser);
+        setInitialMergeDoneUid(null);
         setLastSyncedAt(null);
         setErrorMessage(null);
         void performSync(nextUser.uid);
@@ -186,7 +191,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
       return;
     }
     const uid = user.uid;
-    if (initialMergeDoneUidRef.current !== uid) {
+    if (initialMergeDoneUid !== uid || initialMergeDoneUidRef.current !== uid) {
       return;
     }
 
@@ -241,7 +246,7 @@ export function AuthSyncProvider({ children, adapter }: AuthSyncProviderProps) {
     return () => {
       clearPendingDebounce();
     };
-  }, [activeAdapter, user, worshipState, readingState, clearPendingDebounce]);
+  }, [activeAdapter, user, initialMergeDoneUid, worshipState, readingState, clearPendingDebounce]);
 
   const signIn = useCallback(async () => {
     if (!activeAdapter.isConfigured) {

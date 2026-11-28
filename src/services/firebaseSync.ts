@@ -1,19 +1,6 @@
-import { getApp, getApps, initializeApp, type FirebaseOptions } from 'firebase/app';
-import {
-  GoogleAuthProvider,
-  getAuth,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-  type Auth,
-} from 'firebase/auth';
-import {
-  doc,
-  getDoc,
-  getFirestore,
-  setDoc,
-  type Firestore,
-} from 'firebase/firestore';
+import type { FirebaseOptions } from 'firebase/app';
+import type { Auth } from 'firebase/auth';
+import type { Firestore } from 'firebase/firestore/lite';
 import type { ReadingState } from '../store/bookmarks';
 import type { WorshipState } from '../store/worshipTracker';
 
@@ -114,8 +101,31 @@ function createNoopAdapter(): CloudSyncAdapter {
 }
 
 /**
+ * Returns true when running inside a Capacitor native WebView shell.
+ */
+export function isCapacitorNativeWebView(
+  win: Window | undefined = typeof window !== 'undefined' ? window : undefined,
+): boolean {
+  return (
+    (
+      win as
+        | (Window & { Capacitor?: { isNativePlatform?: () => boolean } })
+        | undefined
+    )?.Capacitor?.isNativePlatform?.() === true
+  );
+}
+
+interface FirebaseRuntime {
+  auth: Auth;
+  db: Firestore;
+  authMod: typeof import('firebase/auth');
+  firestoreMod: typeof import('firebase/firestore/lite');
+}
+
+/**
  * Creates a Firebase Auth + Firestore adapter when configured via VITE_FIREBASE_* env vars,
  * or a safe no-op adapter with `isConfigured: false` when unconfigured.
+ * Firebase SDK modules are dynamically imported only when configured.
  */
 export function createFirebaseSyncAdapter(
   env: FirebaseEnvInput = getDefaultViteEnv(),
@@ -125,49 +135,98 @@ export function createFirebaseSyncAdapter(
     return createNoopAdapter();
   }
 
-  let authInstance: Auth | null = null;
-  let dbInstance: Firestore | null = null;
+  let runtimePromise: Promise<FirebaseRuntime> | null = null;
+  let redirectChecked = false;
 
-  try {
-    const app = getApps().length > 0 ? getApp() : initializeApp(config);
-    authInstance = getAuth(app);
-    dbInstance = getFirestore(app);
-  } catch {
-    return createNoopAdapter();
-  }
-
-  const auth = authInstance;
-  const db = dbInstance;
+  const loadFirebaseRuntime = (): Promise<FirebaseRuntime> => {
+    if (!runtimePromise) {
+      runtimePromise = (async () => {
+        const [appMod, authMod, firestoreMod] = await Promise.all([
+          import('firebase/app'),
+          import('firebase/auth'),
+          import('firebase/firestore/lite'),
+        ]);
+        const app =
+          appMod.getApps().length > 0
+            ? appMod.getApp()
+            : appMod.initializeApp(config);
+        const auth = authMod.getAuth(app);
+        const db = firestoreMod.getFirestore(app);
+        return { auth, db, authMod, firestoreMod };
+      })().catch((err: unknown) => {
+        runtimePromise = null;
+        throw err;
+      });
+    }
+    return runtimePromise;
+  };
 
   return {
     isConfigured: true,
 
     subscribeAuth(listener) {
-      return onAuthStateChanged(auth, (firebaseUser) => {
-        if (!firebaseUser) {
-          listener(null);
-          return;
-        }
-        listener({
-          uid: firebaseUser.uid,
-          email: firebaseUser.email ?? null,
-          displayName: firebaseUser.displayName ?? null,
+      let disposed = false;
+      let innerUnsubscribe: (() => void) | null = null;
+
+      void loadFirebaseRuntime()
+        .then(({ auth, authMod }) => {
+          if (disposed) {
+            return;
+          }
+          if (!redirectChecked) {
+            redirectChecked = true;
+            void authMod.getRedirectResult(auth).catch(() => {});
+          }
+          if (disposed) {
+            return;
+          }
+          innerUnsubscribe = authMod.onAuthStateChanged(auth, (firebaseUser) => {
+            if (disposed) {
+              return;
+            }
+            if (!firebaseUser) {
+              listener(null);
+              return;
+            }
+            listener({
+              uid: firebaseUser.uid,
+              email: firebaseUser.email ?? null,
+              displayName: firebaseUser.displayName ?? null,
+            });
+          });
+        })
+        .catch(() => {
+          // Keep local-only behavior if lazy Firebase initialization fails.
         });
-      });
+
+      return () => {
+        disposed = true;
+        if (innerUnsubscribe) {
+          innerUnsubscribe();
+          innerUnsubscribe = null;
+        }
+      };
     },
 
     async signInWithGoogle() {
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      const { auth, authMod } = await loadFirebaseRuntime();
+      const provider = new authMod.GoogleAuthProvider();
+      if (isCapacitorNativeWebView()) {
+        await authMod.signInWithRedirect(auth, provider);
+        return;
+      }
+      await authMod.signInWithPopup(auth, provider);
     },
 
     async signOut() {
-      await firebaseSignOut(auth);
+      const { auth, authMod } = await loadFirebaseRuntime();
+      await authMod.signOut(auth);
     },
 
     async loadProgress(uid: string) {
-      const ref = doc(db, 'users', uid, 'noorSakinah', 'progress');
-      const snap = await getDoc(ref);
+      const { db, firestoreMod } = await loadFirebaseRuntime();
+      const ref = firestoreMod.doc(db, 'users', uid, 'noorSakinah', 'progress');
+      const snap = await firestoreMod.getDoc(ref);
       if (!snap.exists()) {
         return null;
       }
@@ -175,8 +234,9 @@ export function createFirebaseSyncAdapter(
     },
 
     async saveProgress(uid: string, payload: CloudProgressPayload) {
-      const ref = doc(db, 'users', uid, 'noorSakinah', 'progress');
-      await setDoc(ref, stripUndefined(payload), { merge: true });
+      const { db, firestoreMod } = await loadFirebaseRuntime();
+      const ref = firestoreMod.doc(db, 'users', uid, 'noorSakinah', 'progress');
+      await firestoreMod.setDoc(ref, stripUndefined(payload), { merge: true });
     },
   };
 }

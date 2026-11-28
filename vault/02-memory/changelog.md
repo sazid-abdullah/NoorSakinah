@@ -41,3 +41,6 @@
 
 ## Step 6D — Settings Cloud Sync Panel & App Shell Wiring (2026-11-28)
 - Wired `AuthSyncProvider` into `src/main.tsx`, upgraded the Settings Offline & Sync card in `src/App.tsx` and `css/style.css` into a live optional Google Sign-In & Cloud Sync panel with bilingual `en`/`bn` keys in `src/i18n/translations.ts`, and added mode/localization tests in `src/tests/app.test.tsx`.
+
+## Step 7A — Pre-Packaging Service & Store Hardening (2026-11-28)
+- Dynamically lazy-loaded Firebase SDK (`firebase/app`, `firebase/auth`, `firebase/firestore/lite`) in `src/services/firebaseSync.ts` with Capacitor WebView `signInWithRedirect` guard, preserved mid-flight edits in `src/store/authSync.tsx`, fixed fallback/multi-pack SHA-256 resolution in `src/services/contentRegistry.ts` & `src/services/quranApi.ts`, added `db.onclose` recovery in `src/services/offlineDb.ts`, and added regression tests.

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createFirebaseSyncAdapter,
+  isCapacitorNativeWebView,
   isFirebaseConfigured,
   type AuthUserSummary,
   type CloudProgressPayload,
@@ -143,6 +144,20 @@ describe('firebaseSync config & unconfigured adapter', () => {
     await expect(adapter.loadProgress('u1')).resolves.toBeNull();
     await expect(adapter.signInWithGoogle()).resolves.toBeUndefined();
     await expect(adapter.signOut()).resolves.toBeUndefined();
+  });
+
+  it('isCapacitorNativeWebView detects Capacitor native runtime safely', () => {
+    expect(isCapacitorNativeWebView()).toBe(false);
+    expect(
+      isCapacitorNativeWebView({
+        Capacitor: { isNativePlatform: () => false },
+      } as unknown as Window),
+    ).toBe(false);
+    expect(
+      isCapacitorNativeWebView({
+        Capacitor: { isNativePlatform: () => true },
+      } as unknown as Window),
+    ).toBe(true);
   });
 });
 
@@ -336,5 +351,49 @@ describe('AuthSyncProvider', () => {
       'useAuthSync must be used within an AuthSyncProvider',
     );
     spy.mockRestore();
+  });
+
+  it('preserves and auto-saves local toggleSalat made while initial saveProgress is in flight', async () => {
+    vi.useFakeTimers();
+    let resolveInitialSave!: () => void;
+    const mock = createMockSyncAdapter(true);
+    mock.saveProgressMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInitialSave = resolve;
+        }),
+    );
+
+    const { result } = renderHook(() => useCombinedSyncHarness(), {
+      wrapper: createWrapper(mock.adapter),
+    });
+
+    await act(async () => {
+      mock.emitAuth({ uid: 'user-1', email: null, displayName: 'Amina' });
+      await Promise.resolve();
+    });
+
+    expect(mock.saveProgressMock).toHaveBeenCalledTimes(1);
+
+    // Modify local Salat state while initial saveProgress is still pending
+    act(() => {
+      result.current.worship.toggleSalat('dhuhr');
+    });
+
+    await act(async () => {
+      resolveInitialSave();
+      await Promise.resolve();
+    });
+
+    expect(result.current.authSync.syncStatus).toBe('synced');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(650);
+    });
+
+    expect(mock.saveProgressMock).toHaveBeenCalledTimes(2);
+    const secondPayload = mock.saveProgressMock.mock.calls[1]?.[1] as CloudProgressPayload;
+    const todayKey = result.current.worship.todayKey;
+    expect(secondPayload.worship.days[todayKey]?.prayers.dhuhr).toBe(true);
   });
 });

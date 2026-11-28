@@ -60,6 +60,10 @@ function openOfflineDb(): Promise<IDBDatabase> {
       db.onversionchange = () => {
         closeOfflineDb();
       };
+      db.onclose = () => {
+        cachedDb = null;
+        dbPromise = null;
+      };
       resolve(db);
     };
 

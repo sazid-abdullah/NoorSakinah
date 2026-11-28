@@ -6,9 +6,13 @@ import {
   TAFSIR_API_CDN_BASE,
   TAFSIR_EDITIONS,
   TRANSLATION_EDITIONS,
+  buildArabicSurahPackId,
   buildArabicSurahUrl,
+  buildChaptersFallbackPackId,
+  buildChaptersPackId,
   buildChaptersUrl,
   buildTafsirSurahUrl,
+  buildTranslationSurahPackId,
   buildTranslationSurahUrl,
   getDefaultTafsirSlug,
   getDefaultTranslationSlug,
@@ -291,5 +295,99 @@ describe('quranApi cache-first verified service', () => {
     ).rejects.toThrow(IntegrityError);
 
     await expect(listPacks()).resolves.toEqual([]);
+  });
+
+  it('fetchSurahVerses resolves distinct manifest or per-pack SHA-256 hashes without colliding', async () => {
+    const arabicBody = JSON.stringify({
+      verses: [{ verse_key: '1:1', text_indopak: 'بِسۡمِ اللّٰہِ' }],
+    });
+    const translationBody = JSON.stringify({
+      chapter: [{ verse: 1, text: 'In the name of Allah' }],
+    });
+    const arabicSha = await sha256Hex(arabicBody);
+    const translationSha = await sha256Hex(translationBody);
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/verses/indopak?chapter_number=1')) {
+        return new Response(arabicBody, { status: 200 });
+      }
+      if (url.includes('/editions/eng-ummmuhammad/1.min.json')) {
+        return new Response(translationBody, { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const manifestRes = await fetchSurahVerses(1, 'indopak', 'en', {
+      fetchImpl: fetchMock,
+      expectedSha256: '0'.repeat(64),
+      manifest: {
+        [buildArabicSurahPackId(1, 'indopak')]: arabicSha,
+        [buildTranslationSurahPackId('eng-ummmuhammad', 1)]: translationSha,
+      },
+    });
+    expect(manifestRes.data[0]?.arabic).toBe('بِسۡمِ اللّٰہِ');
+    expect(manifestRes.data[0]?.translation).toBe('In the name of Allah');
+
+    const explicitRes = await fetchSurahVerses(1, 'indopak', 'en', {
+      fetchImpl: fetchMock,
+      forceRefresh: true,
+      expectedSha256: '0'.repeat(64),
+      expectedArabicSha256: arabicSha,
+      expectedTranslationSha256: translationSha,
+    });
+    expect(explicitRes.fromCache).toBe(false);
+    expect(explicitRes.data[0]?.translation).toBe('In the name of Allah');
+  });
+
+  it('fetchSurahList fallback resolves quran-chapters-fallback-v1 in options.manifest while storing under quran-chapters-v1', async () => {
+    const fallbackBody = JSON.stringify({
+      chapters: [
+        {
+          chapter: 1,
+          arabicname: 'الفاتحة',
+          name: 'Al-Fatihah',
+          englishname: 'The Opener',
+          revelation: 'Mecca',
+          verses: [1, 2, 3, 4, 5, 6, 7],
+        },
+      ],
+    });
+    const fallbackSha = await sha256Hex(fallbackBody);
+    const wrongPrimarySha = fallbackSha === '0'.repeat(64) ? '1'.repeat(64) : '0'.repeat(64);
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('api.quran.com')) {
+        return jsonResponse({ error: 'unavailable' }, 503);
+      }
+      if (url.endsWith('/info.min.json')) {
+        return new Response(fallbackBody, { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const result = await fetchSurahList({
+      fetchImpl: fetchMock,
+      expectedSha256: wrongPrimarySha,
+      manifest: {
+        [buildChaptersPackId()]: wrongPrimarySha,
+        [buildChaptersFallbackPackId()]: fallbackSha,
+      },
+    });
+
+    expect(result.packId).toBe(buildChaptersPackId());
+    expect(result.sha256).toBe(fallbackSha);
+    expect(result.data[0]?.nameSimple).toBe('Al-Fatihah');
+
+    await expect(
+      fetchSurahList({
+        fetchImpl: fetchMock,
+        forceRefresh: true,
+        manifest: {
+          [buildChaptersFallbackPackId()]: wrongPrimarySha,
+        },
+      }),
+    ).rejects.toThrow(IntegrityError);
   });
 });
