@@ -47,3 +47,6 @@
 
 ## Step 7B — Offline Fonts, PWA Manifest, UI Polish & GitHub Pages CI/CD (2026-11-28)
 - Self-hosted `@fontsource/amiri` and `@fontsource/noto-sans-bengali` in `src/main.tsx`, added `public/manifest.webmanifest` and PWA `<meta>`/`<link>` tags in `index.html` (removing Google Fonts), closed the 4 UI polish items in `QuranView`, `TodayView`, `StudyView`, and `App`, and added `.github/workflows/deploy-web.yml`.
+
+## Step 7C — Capacitor Android Packaging, Media Session Bridge & APK CI (2026-11-28)
+- Added Capacitor Android (`@capacitor/core`, `@capacitor/android`, `@capacitor/cli`, `@capgo/capacitor-media-session`), `capacitor.config.ts`, HTTPS-only `android/` hardening, `src/services/nativeMediaSession.ts` wired into `src/store/audioPlayer.tsx`, `src/tests/nativeMediaSession.test.ts`, and `.github/workflows/build-android.yml`.

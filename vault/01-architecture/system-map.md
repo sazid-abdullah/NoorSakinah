@@ -13,10 +13,11 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/services/contentRegistry.ts` — Language-keyed Content Pack Registry (`TRANSLATION_EDITIONS`, `TAFSIR_EDITIONS` for `bn`/`en`), locked API base URLs, `PACK_CHECKSUM_MANIFEST`, deterministic URL/packId builders, and `stripHtmlToSafeText` sanitizer.
 - `src/services/quranApi.ts` — Cache-first, SHA-256-verified Quran/Translation/Tafsir API client (`fetchSurahList` with `info.min.json` fallback, `fetchSurahVerses`, `fetchSurahTafsir`, `assertValidSurahNumber`) backed by `offlineDb.ts`.
 - `src/services/audioRegistry.ts` — Curated EveryAyah reciter registry (`AUDIO_RECITERS`, `DEFAULT_RECITER_ID`, `getReciterById`, `isValidReciterId`) and zero-padded MP3 URL builder (`buildEveryAyahUrl`).
+- `src/services/nativeMediaSession.ts` — Unified `MediaSessionBridge` (`createMediaSessionBridge`) using `navigator.mediaSession` on web and lazy-loading `@capgo/capacitor-media-session` on Capacitor native WebViews.
 - `src/services/firebaseSync.ts` — Strictly optional Firebase Auth (Google Sign-In) & Firestore user-progress adapter (`isFirebaseConfigured`, `createFirebaseSyncAdapter`, `CloudSyncAdapter`) with safe no-op fallback when unconfigured.
 - `src/store/preferences.tsx` — `PreferencesProvider` and `usePreferences()` managing `theme`, `lang`, and `arabicScript` in `localStorage` (`noorsakinah_prefs_v1`) and syncing `data-theme` and `lang` on `<html>`.
 - `src/store/bookmarks.tsx` — `BookmarksProvider` and `useBookmarks()` managing ayah bookmarks and last-read state in `localStorage` (`noorsakinah_reading_v1`), plus deterministic `mergeReadingStates`.
-- `src/store/audioPlayer.tsx` — `AudioPlayerProvider` and `useAudioPlayer()` managing ayah-by-ayah playback, auto-advance, `localStorage` reciter persistence (`noorsakinah_audio_v1`), and Media Session API integration.
+- `src/store/audioPlayer.tsx` — `AudioPlayerProvider` and `useAudioPlayer()` managing ayah-by-ayah playback, auto-advance, `localStorage` reciter persistence (`noorsakinah_audio_v1`), and Media Session integration via `nativeMediaSession.ts`.
 - `src/store/worshipTracker.tsx` — `WorshipTrackerProvider` and `useWorshipTracker()` managing local-first daily 5x Salat check-ins, prayer streaks, Quran/study progress (`noorsakinah_worship_v1`), and deterministic `mergeWorshipStates` for cloud sync.
 - `src/store/authSync.tsx` — `AuthSyncProvider` and `useAuthSync()` orchestrating optional Google Sign-In, deterministic Worship + Bookmarks merge on auth change, debounced Firestore auto-save, and account-switch/offline safety.
 - `src/views/QuranView.tsx` — Searchable 114-surah browser and bilingual ayah reader with bookmarking, `Play Surah` / per-ayah `Play`/`Pause` controls, active-ayah highlighting, and `onOpenTafsir` integration.
@@ -35,10 +36,14 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/quranView.test.tsx` — Component tests for `BookmarksProvider` and `QuranView`.
 - `src/tests/tafsirDrawer.test.tsx` — Component tests for `TafsirDrawer` loading, edition switching, missing-ayah fallback, error retry, and `Escape`/backdrop close.
 - `src/tests/audioPlayer.test.tsx` — Unit and component tests for `audioRegistry.ts` and `AudioPlayerProvider` (playback, auto-advance, `localStorage` persistence, error handling, and Media Session API).
+- `src/tests/nativeMediaSession.test.ts` — Unit tests for `createMediaSessionBridge()` covering web `navigator.mediaSession`, native Capacitor plugin delegation, and silent error fallback.
 - `src/tests/worshipTracker.test.tsx` — Unit and hook tests for `worshipTracker.tsx` (`getLocalDateKey`, `isValidDateKey`, `computeSalatStreak`, `mergeWorshipStates`, and `WorshipTrackerProvider`).
 - `src/tests/todayAndStudyView.test.tsx` — Component tests for `TodayView` (5x Salat check-in, streaks, quick-log, Continue Reading) and `StudyView` (bookmarks, IndexedDB pack manager, delete/clear).
 - `src/tests/authSync.test.tsx` — Unit and provider tests for `mergeReadingStates`, `firebaseSync.ts` config/no-op fallback, and `AuthSyncProvider` (merge on sign-in, debounced save, sign-out cancellation, error recovery).
 - `.github/workflows/deploy-web.yml` — GitHub Actions CI/CD workflow running `npm ci`, typecheck, Vitest, Vite build, and deploying `dist/` to GitHub Pages.
+- `.github/workflows/build-android.yml` — GitHub Actions CI workflow running typecheck, Vitest, Vite build, `npx cap sync android`, `./gradlew assembleDebug`, and uploading `NoorSakinah-android-debug-apk`.
+- `capacitor.config.ts` — Capacitor configuration (`appId: 'com.noorsakinah.app'`, `webDir: 'dist'`, HTTPS Android scheme, `#07251E` background).
+- `android/` — Generated Capacitor Android project hardened with HTTPS-only `network_security_config.xml` and foreground media playback / notification permissions in `AndroidManifest.xml`.
 - `.env.example` — Template documenting optional public `VITE_FIREBASE_*` environment variables.
 - `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).

@@ -14,6 +14,10 @@ import {
   getReciterById,
   isValidReciterId,
 } from '../services/audioRegistry';
+import {
+  createMediaSessionBridge,
+  type MediaSessionActionName,
+} from '../services/nativeMediaSession';
 import { assertValidSurahNumber } from '../services/quranApi';
 
 export const AUDIO_STORAGE_KEY = 'noorsakinah_audio_v1';
@@ -93,14 +97,7 @@ function saveAudioPrefs(prefs: StoredAudioPrefs): void {
   }
 }
 
-function getMediaSession(): MediaSession | null {
-  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-    return null;
-  }
-  return navigator.mediaSession ?? null;
-}
-
-const MEDIA_SESSION_ACTIONS: readonly MediaSessionAction[] = [
+const MEDIA_SESSION_ACTIONS: readonly MediaSessionActionName[] = [
   'play',
   'pause',
   'previoustrack',
@@ -143,6 +140,7 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
   const playSeqRef = useRef<number>(0);
   const createAudioRef = useRef(createAudio);
   createAudioRef.current = createAudio;
+  const mediaSessionBridge = useMemo(() => createMediaSessionBridge(), []);
 
   useEffect(() => {
     prefsRef.current = audioPrefs;
@@ -249,16 +247,8 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
       audioRef.current.pause();
     }
 
-    const mediaSession = getMediaSession();
-    if (mediaSession) {
-      try {
-        mediaSession.metadata = null;
-        mediaSession.playbackState = 'none';
-      } catch {
-        // Ignore Media Session errors in restricted environments.
-      }
-    }
-  }, []);
+    void mediaSessionBridge.clear();
+  }, [mediaSessionBridge]);
 
   const togglePlayPause = useCallback(() => {
     const track = trackRef.current;
@@ -433,47 +423,29 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
 
   // Sync Media Session metadata and playbackState.
   useEffect(() => {
-    const mediaSession = getMediaSession();
-    if (!mediaSession) {
-      return;
+    if (currentTrack) {
+      const reciter = getReciterById(audioPrefs.reciterId);
+      void mediaSessionBridge.setMetadata({
+        title: `${currentTrack.surahName} (${currentTrack.surah}:${currentTrack.ayah})`,
+        artist: reciter.nameEn,
+        album: 'NoorSakinah',
+        artwork: [{ src: './logo.png', sizes: '512x512', type: 'image/png' }],
+      });
+      void mediaSessionBridge.setPlaybackState(
+        status === 'playing' || status === 'loading'
+          ? 'playing'
+          : status === 'paused'
+            ? 'paused'
+            : 'none',
+      );
+    } else {
+      void mediaSessionBridge.clear();
     }
-
-    try {
-      if (currentTrack) {
-        const reciter = getReciterById(audioPrefs.reciterId);
-        const metaInit: MediaMetadataInit = {
-          title: `${currentTrack.surahName} (${currentTrack.surah}:${currentTrack.ayah})`,
-          artist: reciter.nameEn,
-          album: 'NoorSakinah',
-          artwork: [{ src: './logo.png', sizes: '512x512', type: 'image/png' }],
-        };
-        mediaSession.metadata =
-          typeof MediaMetadata === 'function'
-            ? new MediaMetadata(metaInit)
-            : (metaInit as unknown as MediaMetadata);
-        mediaSession.playbackState =
-          status === 'playing' || status === 'loading'
-            ? 'playing'
-            : status === 'paused'
-              ? 'paused'
-              : 'none';
-      } else {
-        mediaSession.metadata = null;
-        mediaSession.playbackState = 'none';
-      }
-    } catch {
-      // Ignore Media Session errors in unsupported environments.
-    }
-  }, [currentTrack, status, audioPrefs.reciterId]);
+  }, [currentTrack, status, audioPrefs.reciterId, mediaSessionBridge]);
 
   // Register Media Session action handlers.
   useEffect(() => {
-    const mediaSession = getMediaSession();
-    if (!mediaSession) {
-      return;
-    }
-
-    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
+    const handlers: Partial<Record<MediaSessionActionName, () => void>> = {
       play: () => {
         if (
           trackRef.current &&
@@ -490,23 +462,15 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
     };
 
     for (const action of MEDIA_SESSION_ACTIONS) {
-      try {
-        mediaSession.setActionHandler(action, handlers[action] ?? null);
-      } catch {
-        // Ignore unsupported MediaSession actions.
-      }
+      void mediaSessionBridge.setActionHandler(action, handlers[action] ?? null);
     }
 
     return () => {
       for (const action of MEDIA_SESSION_ACTIONS) {
-        try {
-          mediaSession.setActionHandler(action, null);
-        } catch {
-          // Ignore cleanup errors.
-        }
+        void mediaSessionBridge.setActionHandler(action, null);
       }
     };
-  }, [togglePlayPause, pause, prevAyah, nextAyah, stop]);
+  }, [togglePlayPause, pause, prevAyah, nextAyah, stop, mediaSessionBridge]);
 
   const value = useMemo<AudioPlayerContextValue>(
     () => ({
