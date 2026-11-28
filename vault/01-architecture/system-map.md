@@ -16,6 +16,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/store/preferences.tsx` — `PreferencesProvider` and `usePreferences()` managing `theme`, `lang`, and `arabicScript` in `localStorage` (`noorsakinah_prefs_v1`) and syncing `data-theme` and `lang` on `<html>`.
 - `src/store/bookmarks.tsx` — `BookmarksProvider` and `useBookmarks()` managing ayah bookmarks and last-read state in `localStorage` (`noorsakinah_reading_v1`).
 - `src/store/audioPlayer.tsx` — `AudioPlayerProvider` and `useAudioPlayer()` managing ayah-by-ayah playback, auto-advance, `localStorage` reciter persistence (`noorsakinah_audio_v1`), and Media Session API integration.
+- `src/store/worshipTracker.tsx` — `WorshipTrackerProvider` and `useWorshipTracker()` managing local-first daily 5x Salat check-ins, prayer streaks, Quran/study progress (`noorsakinah_worship_v1`), and deterministic `mergeWorshipStates` for cloud sync.
 - `src/views/QuranView.tsx` — Searchable 114-surah browser and bilingual ayah reader with bookmarking, `Play Surah` / per-ayah `Play`/`Pause` controls, active-ayah highlighting, and `onOpenTafsir` integration.
 - `src/components/AudioPlayerBar.tsx` — Persistent accessible audio player bar displaying active surah/ayah, localized reciter name, loading/error status, and Prev/Play-Pause-Retry/Next/Stop controls.
 - `src/components/TafsirDrawer.tsx` — Accessible slide-up tafsir sheet with language-matched edition switcher, safe plain-text rendering, cache badge, and retry/escape/backdrop handling.
@@ -30,6 +31,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/quranView.test.tsx` — Component tests for `BookmarksProvider` and `QuranView`.
 - `src/tests/tafsirDrawer.test.tsx` — Component tests for `TafsirDrawer` loading, edition switching, missing-ayah fallback, error retry, and `Escape`/backdrop close.
 - `src/tests/audioPlayer.test.tsx` — Unit and component tests for `audioRegistry.ts` and `AudioPlayerProvider` (playback, auto-advance, `localStorage` persistence, error handling, and Media Session API).
+- `src/tests/worshipTracker.test.tsx` — Unit and hook tests for `worshipTracker.tsx` (`getLocalDateKey`, `isValidDateKey`, `computeSalatStreak`, `mergeWorshipStates`, and `WorshipTrackerProvider`).
 - `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).
 - `GEMINI.md` — Locked engineering invariants and verification gate.

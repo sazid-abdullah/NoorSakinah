@@ -29,3 +29,6 @@
 
 ## Step 5B — AudioPlayerBar, QuranView Playback, Settings & Step 4B Polish (2026-11-28)
 - Wired `AudioPlayerProvider` in `src/main.tsx`, built `src/components/AudioPlayerBar.tsx`, added `Play Surah`, per-ayah Play/Pause, and active-ayah highlighting to `src/views/QuranView.tsx`, added Reciter/Auto-Advance controls and Step 4B polish fixes to `src/App.tsx` and `css/style.css`, and verified with `src/tests/app.test.tsx`, `src/tests/quranView.test.tsx`, and `src/tests/audioPlayerBar.test.tsx`.
+
+## Step 6A — WorshipTrackerProvider Store & Streak/Merge Logic (2026-11-28)
+- Added `src/store/worshipTracker.tsx` (`WorshipTrackerProvider`, `useWorshipTracker`, `noorsakinah_worship_v1`, local date helpers, 5x Salat streak calculation, and deterministic `mergeWorshipStates`), verified by `src/tests/worshipTracker.test.tsx`.
