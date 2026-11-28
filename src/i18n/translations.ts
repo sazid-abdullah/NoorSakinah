@@ -100,6 +100,16 @@ const en = {
   studyDeletePack: 'Delete',
   studyClearOffline: 'Clear Offline Cache',
   studyPackVerified: 'SHA-256 verified',
+  syncStatusUnconfigured: 'Local only (cloud sync not configured)',
+  syncStatusLocal: 'Local only — not signed in',
+  syncStatusSyncing: 'Syncing...',
+  syncStatusSynced: 'Synced',
+  syncStatusError: 'Sync error',
+  syncSignInGoogle: 'Sign in with Google',
+  syncSignOut: 'Sign out',
+  syncNow: 'Sync now',
+  syncSignedInAs: 'Signed in as',
+  syncLastSyncedLabel: 'Last synced',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -208,6 +218,16 @@ export const TRANSLATIONS: Record<Lang, Partial<Record<TranslationKey, string>>>
     studyDeletePack: 'মুছুন',
     studyClearOffline: 'অফলাইন ক্যাশ মুছুন',
     studyPackVerified: 'SHA-256 যাচাইকৃত',
+    syncStatusUnconfigured: 'শুধুমাত্র স্থানীয় (ক্লাউড সিঙ্ক কনফিগার করা নেই)',
+    syncStatusLocal: 'শুধুমাত্র স্থানীয় — সাইন ইন করা নেই',
+    syncStatusSyncing: 'সিঙ্ক হচ্ছে...',
+    syncStatusSynced: 'সিঙ্ক সম্পন্ন',
+    syncStatusError: 'সিঙ্ক ত্রুটি',
+    syncSignInGoogle: 'Google দিয়ে সাইন ইন করুন',
+    syncSignOut: 'সাইন আউট',
+    syncNow: 'এখনই সিঙ্ক করুন',
+    syncSignedInAs: 'সাইন ইন করা অ্যাকাউন্ট',
+    syncLastSyncedLabel: 'সর্বশেষ সিঙ্ক',
   },
 };
 

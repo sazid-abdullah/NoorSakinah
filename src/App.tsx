@@ -4,6 +4,7 @@ import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
 import { t, type TranslationKey } from './i18n/translations';
 import { AUDIO_RECITERS } from './services/audioRegistry';
 import { useAudioPlayer } from './store/audioPlayer';
+import { useAuthSync, type SyncStatus } from './store/authSync';
 import { usePreferences } from './store/preferences';
 import { QuranView } from './views/QuranView';
 import { StudyView } from './views/StudyView';
@@ -21,6 +22,14 @@ interface ParsedRoute {
 }
 
 const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
+
+const SYNC_STATUS_KEYS: Record<SyncStatus, TranslationKey> = {
+  unconfigured: 'syncStatusUnconfigured',
+  local: 'syncStatusLocal',
+  syncing: 'syncStatusSyncing',
+  synced: 'syncStatusSynced',
+  error: 'syncStatusError',
+};
 
 interface TabMeta {
   id: TabId;
@@ -117,6 +126,16 @@ export function App({ fetchImpl }: AppProps = {}) {
   const { prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript } = usePreferences();
   const { currentTrack, reciterId, autoAdvance, setReciterId, setAutoAdvance } =
     useAudioPlayer();
+  const {
+    isConfigured: isSyncConfigured,
+    user: syncUser,
+    syncStatus,
+    lastSyncedAt,
+    errorMessage: syncErrorMessage,
+    signIn,
+    signOut,
+    syncNow,
+  } = useAuthSync();
   const [route, setRoute] = useState<ParsedRoute>(() =>
     parseRouteFromHash(window.location.hash),
   );
@@ -365,8 +384,68 @@ export function App({ fetchImpl }: AppProps = {}) {
               </div>
 
               <div className="sync-card">
-                <span className="sync-card-title">{t(prefs.lang, 'syncStatusLabel')}</span>
+                <div className="sync-card-header">
+                  <span className="sync-card-title">{t(prefs.lang, 'syncStatusLabel')}</span>
+                  <span className="status-badge sync-status-badge" data-sync-status={syncStatus}>
+                    <span className="status-dot" aria-hidden="true" />
+                    {t(prefs.lang, SYNC_STATUS_KEYS[syncStatus])}
+                  </span>
+                </div>
                 <p className="sync-card-text">{t(prefs.lang, 'optionalSyncStatus')}</p>
+
+                {isSyncConfigured && syncUser === null && (
+                  <div className="sync-actions">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => void signIn()}
+                    >
+                      {t(prefs.lang, 'syncSignInGoogle')}
+                    </button>
+                  </div>
+                )}
+
+                {isSyncConfigured && syncUser !== null && (
+                  <>
+                    <div className="sync-account-meta">
+                      <span>
+                        {t(prefs.lang, 'syncSignedInAs')}:{' '}
+                        <strong>{syncUser.displayName || syncUser.email || syncUser.uid}</strong>
+                      </span>
+                      {lastSyncedAt !== null && (
+                        <span>
+                          {t(prefs.lang, 'syncLastSyncedLabel')}:{' '}
+                          {new Date(lastSyncedAt).toLocaleTimeString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="sync-actions">
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={syncStatus === 'syncing'}
+                        onClick={() => void syncNow()}
+                      >
+                        {t(prefs.lang, 'syncNow')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void signOut()}
+                      >
+                        {t(prefs.lang, 'syncSignOut')}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {syncErrorMessage !== null && (
+                  <div className="sync-error" role="alert">
+                    <span>
+                      {t(prefs.lang, 'syncStatusError')}: {syncErrorMessage}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           )}

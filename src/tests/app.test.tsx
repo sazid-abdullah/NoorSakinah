@@ -1,16 +1,58 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { AuthUserSummary, CloudSyncAdapter } from '../services/firebaseSync';
 import { clearAllPacks } from '../services/offlineDb';
 import {
   AUDIO_STORAGE_KEY,
   AudioPlayerProvider,
   type AudioElementLike,
 } from '../store/audioPlayer';
+import { AuthSyncProvider } from '../store/authSync';
 import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
 import { WorshipTrackerProvider } from '../store/worshipTracker';
 import App from '../App';
+
+interface MockSyncController {
+  adapter: CloudSyncAdapter;
+  emitAuth: (user: AuthUserSummary | null) => void;
+  signInMock: ReturnType<typeof vi.fn>;
+  signOutMock: ReturnType<typeof vi.fn>;
+  loadProgressMock: ReturnType<typeof vi.fn>;
+  saveProgressMock: ReturnType<typeof vi.fn>;
+}
+
+function createMockSyncAdapter(configured = false): MockSyncController {
+  let listener: ((user: AuthUserSummary | null) => void) | null = null;
+  const loadProgressMock = vi.fn<CloudSyncAdapter['loadProgress']>(async () => null);
+  const saveProgressMock = vi.fn<CloudSyncAdapter['saveProgress']>(async () => {});
+  const signInMock = vi.fn<CloudSyncAdapter['signInWithGoogle']>(async () => {});
+  const signOutMock = vi.fn<CloudSyncAdapter['signOut']>(async () => {});
+
+  return {
+    adapter: {
+      isConfigured: configured,
+      subscribeAuth: (cb) => {
+        listener = cb;
+        return () => {
+          listener = null;
+        };
+      },
+      signInWithGoogle: signInMock,
+      signOut: signOutMock,
+      loadProgress: loadProgressMock,
+      saveProgress: saveProgressMock,
+    },
+    emitAuth: (user) => {
+      listener?.(user);
+    },
+    signInMock,
+    signOutMock,
+    loadProgressMock,
+    saveProgressMock,
+  };
+}
 
 function createFakeAudio(): AudioElementLike {
   return {
@@ -75,14 +117,19 @@ function createMockFetch(): typeof fetch {
   }) as typeof fetch;
 }
 
-function renderApp(fetchImpl: typeof fetch = createMockFetch()) {
+function renderApp(
+  fetchImpl: typeof fetch = createMockFetch(),
+  syncAdapter: CloudSyncAdapter = createMockSyncAdapter(false).adapter,
+) {
   return render(
     <PreferencesProvider>
       <BookmarksProvider>
         <WorshipTrackerProvider>
-          <AudioPlayerProvider createAudio={createFakeAudio}>
-            <App fetchImpl={fetchImpl} />
-          </AudioPlayerProvider>
+          <AuthSyncProvider adapter={syncAdapter}>
+            <AudioPlayerProvider createAudio={createFakeAudio}>
+              <App fetchImpl={fetchImpl} />
+            </AudioPlayerProvider>
+          </AuthSyncProvider>
         </WorshipTrackerProvider>
       </BookmarksProvider>
     </PreferencesProvider>,
@@ -197,6 +244,77 @@ describe('App', () => {
     expect(savedAudioPrefs).toEqual({
       reciterId: 'husary',
       autoAdvance: false,
+    });
+  });
+
+  it('shows local-only unconfigured Cloud Sync panel without Sign-In button', () => {
+    window.location.hash = '#/settings';
+    renderApp();
+
+    expect(screen.getByText('Offline & Sync')).toBeTruthy();
+    expect(screen.getByText('Local only (cloud sync not configured)')).toBeTruthy();
+    expect(screen.getByText('Sync is optional — works locally without signing in')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('shows Google Sign-In in configured signed-out mode and handles sign-in & non-blocking errors', async () => {
+    window.location.hash = '#/settings';
+    const controller = createMockSyncAdapter(true);
+    controller.signInMock.mockRejectedValueOnce(new Error('Popup closed'));
+    renderApp(createMockFetch(), controller.adapter);
+
+    expect(screen.getByText('Local only — not signed in')).toBeTruthy();
+    const signInBtn = screen.getByRole('button', { name: 'Sign in with Google' });
+
+    fireEvent.click(signInBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Popup closed');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() => {
+      expect(controller.signInMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('shows user identity, Synced status, Sync now, Sign out, and Bangla labels when signed in', async () => {
+    window.location.hash = '#/settings';
+    const controller = createMockSyncAdapter(true);
+    renderApp(createMockFetch(), controller.adapter);
+
+    await act(async () => {
+      controller.emitAuth({
+        uid: 'user-1',
+        email: 'amina@example.com',
+        displayName: 'Amina Rahman',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Synced')).toBeTruthy();
+    });
+    expect(screen.getByText('Amina Rahman')).toBeTruthy();
+    expect(screen.getByText(/Last synced:/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => {
+      expect(controller.loadProgressMock).toHaveBeenCalledTimes(2);
+      expect(controller.saveProgressMock).toHaveBeenCalledTimes(2);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch language' }));
+    expect(screen.getByText('অফলাইন ও সিঙ্ক')).toBeTruthy();
+    expect(screen.getByText('সিঙ্ক সম্পন্ন')).toBeTruthy();
+    expect(screen.getByText(/সাইন ইন করা অ্যাকাউন্ট:/)).toBeTruthy();
+    expect(screen.getByText(/সর্বশেষ সিঙ্ক:/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'এখনই সিঙ্ক করুন' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'সাইন আউট' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'সাইন আউট' }));
+    await waitFor(() => {
+      expect(controller.signOutMock).toHaveBeenCalledTimes(1);
     });
   });
 });

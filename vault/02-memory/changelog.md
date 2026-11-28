@@ -38,3 +38,6 @@
 
 ## Step 6C — Optional Firebase Auth & Firestore Sync Layer (2026-11-28)
 - Added `firebase` dependency, `.env.example`, `src/services/firebaseSync.ts`, `mergeReadingStates` in `src/store/bookmarks.tsx`, and `src/store/authSync.tsx` (`AuthSyncProvider`, `useAuthSync`), verified by `src/tests/authSync.test.tsx`.
+
+## Step 6D — Settings Cloud Sync Panel & App Shell Wiring (2026-11-28)
+- Wired `AuthSyncProvider` into `src/main.tsx`, upgraded the Settings Offline & Sync card in `src/App.tsx` and `css/style.css` into a live optional Google Sign-In & Cloud Sync panel with bilingual `en`/`bn` keys in `src/i18n/translations.ts`, and added mode/localization tests in `src/tests/app.test.tsx`.

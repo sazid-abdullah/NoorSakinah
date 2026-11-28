@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AudioPlayerProvider } from './store/audioPlayer';
+import { AuthSyncProvider } from './store/authSync';
 import { BookmarksProvider } from './store/bookmarks';
 import { PreferencesProvider } from './store/preferences';
 import { WorshipTrackerProvider } from './store/worshipTracker';
@@ -11,9 +12,11 @@ createRoot(document.getElementById('root')!).render(
     <PreferencesProvider>
       <BookmarksProvider>
         <WorshipTrackerProvider>
-          <AudioPlayerProvider>
-            <App />
-          </AudioPlayerProvider>
+          <AuthSyncProvider>
+            <AudioPlayerProvider>
+              <App />
+            </AudioPlayerProvider>
+          </AuthSyncProvider>
         </WorshipTrackerProvider>
       </BookmarksProvider>
     </PreferencesProvider>

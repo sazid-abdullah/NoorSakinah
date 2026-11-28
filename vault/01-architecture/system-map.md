@@ -24,10 +24,10 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/views/StudyView.tsx` — Personal study hub listing saved ayah bookmarks and an IndexedDB SHA-256-verified Offline Content Pack Manager.
 - `src/components/AudioPlayerBar.tsx` — Persistent accessible audio player bar displaying active surah/ayah, localized reciter name, loading/error status, and Prev/Play-Pause-Retry/Next/Stop controls.
 - `src/components/TafsirDrawer.tsx` — Accessible slide-up tafsir sheet with language-matched edition switcher, safe plain-text rendering, cache badge, and retry/escape/backdrop handling.
-- `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>`, `<BookmarksProvider>`, `<WorshipTrackerProvider>`, and `<AudioPlayerProvider>`.
-- `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with `#/...` and `#/quran/:surah` hash routing, `TodayView`, `QuranView`, `StudyView`, `AudioPlayerBar`, `TafsirDrawer`, brand header, quick toggles, inline SVG icons, and Settings controls (including Reciter and Auto-Advance).
+- `src/main.tsx` — React 19 `createRoot` entry point wrapping `<App />` in `<PreferencesProvider>`, `<BookmarksProvider>`, `<WorshipTrackerProvider>`, `<AuthSyncProvider>`, and `<AudioPlayerProvider>`.
+- `src/App.tsx` — Responsive 5-tab application shell (`today`, `quran`, `hadith`, `study`, `settings`) with `#/...` and `#/quran/:surah` hash routing, `TodayView`, `QuranView`, `StudyView`, `AudioPlayerBar`, `TafsirDrawer`, brand header, quick toggles, inline SVG icons, and Settings controls (including Reciter, Auto-Advance, and live optional Google Sign-In & Cloud Sync panel).
 - `src/tests/setup.ts` — Vitest + `@testing-library/react` `cleanup()` setup.
-- `src/tests/app.test.tsx` — Component tests for 5-tab navigation, `#/quran/:surah` deep-linking/fallback (including trailing slash), language/theme toggles, and Settings controls (including Reciter & Auto-Advance).
+- `src/tests/app.test.tsx` — Component tests for 5-tab navigation, `#/quran/:surah` deep-linking/fallback (including trailing slash), language/theme toggles, Settings controls (including Reciter & Auto-Advance), and the Settings Cloud Sync panel across unconfigured, signed-out, and signed-in modes (`en`/`bn`).
 - `src/tests/audioPlayerBar.test.tsx` — Component tests for `AudioPlayerBar` playback controls, Next/Prev stepping, Stop dismissal, and Bangla localization.
 - `src/tests/offlineStorage.test.ts` — Unit tests for `integrity.ts` and `offlineDb.ts` using `fake-indexeddb/auto` against `jsdom`.
 - `src/tests/preferences.test.tsx` — Unit/component tests for `i18n` fallback and `PreferencesProvider` persistence/sanitization.

@@ -316,7 +316,15 @@ a:focus-visible {
   border: 1px solid var(--gold);
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.65rem;
+}
+
+.sync-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .sync-card-title {
@@ -327,10 +335,75 @@ a:focus-visible {
   letter-spacing: 0.04em;
 }
 
+.sync-status-badge[data-sync-status="unconfigured"],
+.sync-status-badge[data-sync-status="local"] {
+  background-color: var(--surface);
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.sync-status-badge[data-sync-status="unconfigured"] .status-dot,
+.sync-status-badge[data-sync-status="local"] .status-dot {
+  background-color: var(--text-muted);
+}
+
+.sync-status-badge[data-sync-status="syncing"] {
+  background-color: var(--card);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.sync-status-badge[data-sync-status="syncing"] .status-dot {
+  background-color: var(--gold);
+}
+
+.sync-status-badge[data-sync-status="error"] {
+  background-color: var(--card);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.sync-status-badge[data-sync-status="error"] .status-dot {
+  background-color: var(--gold);
+}
+
 .sync-card-text {
   margin: 0;
   font-size: 0.9rem;
   color: var(--text);
+}
+
+.sync-account-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.625rem;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.sync-account-meta strong {
+  color: var(--text);
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sync-error {
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.625rem;
+  background-color: var(--card);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 /* Mobile Bottom Tab Bar */
