@@ -8,6 +8,8 @@ import {
   buildChaptersFallbackUrl,
   buildChaptersPackId,
   buildChaptersUrl,
+  buildSurahInfoPackId,
+  buildSurahInfoUrl,
   buildTafsirSurahPackId,
   buildTafsirSurahUrl,
   buildTranslationSurahPackId,
@@ -40,6 +42,13 @@ export interface TafsirEntry {
   ayah: number;
   verseKey: string;
   text: string;
+}
+
+export interface SurahInfo {
+  surah: number;
+  shortText: string;
+  text: string;
+  source: string;
 }
 
 export interface FetchResult<T> {
@@ -241,10 +250,10 @@ interface RawTafsirEntry {
 
 function parseTafsirEntries(raw: string, surah: number): TafsirEntry[] {
   const parsed = JSON.parse(raw) as
-    | RawTafsirEntry[]
+    | Array<RawTafsirEntry | null | undefined>
     | {
-        ayahs?: RawTafsirEntry[];
-        tafsir?: RawTafsirEntry[];
+        ayahs?: Array<RawTafsirEntry | null | undefined>;
+        tafsir?: Array<RawTafsirEntry | null | undefined>;
       };
 
   const rows = Array.isArray(parsed)
@@ -260,19 +269,45 @@ function parseTafsirEntries(raw: string, surah: number): TafsirEntry[] {
   }
 
   return rows.map((entry, idx) => {
-    const candidateAyah = Number(entry.ayah ?? entry.verse ?? idx + 1);
+    const candidateAyah = Number(entry?.ayah ?? entry?.verse ?? idx + 1);
     const ayah =
       Number.isInteger(candidateAyah) && candidateAyah > 0 ? candidateAyah : idx + 1;
-    const candidateSurah = Number(entry.surah ?? surah);
+    const candidateSurah = Number(entry?.surah ?? surah);
     const resolvedSurah =
       Number.isInteger(candidateSurah) && candidateSurah > 0 ? candidateSurah : surah;
     return {
       surah: resolvedSurah,
       ayah,
       verseKey: `${resolvedSurah}:${ayah}`,
-      text: stripHtmlToSafeText(String(entry.text ?? '')),
+      text: stripHtmlToSafeText(String(entry?.text ?? '')),
     };
   });
+}
+
+function parseSurahInfo(raw: string, surah: number): SurahInfo {
+  const parsed = JSON.parse(raw) as {
+    chapter_info?: {
+      short_text?: string;
+      text?: string;
+      source?: string;
+    };
+  };
+
+  const info = parsed?.chapter_info;
+  const shortText = stripHtmlToSafeText(String(info?.short_text ?? ''));
+  const text = stripHtmlToSafeText(String(info?.text ?? ''));
+  const source = stripHtmlToSafeText(String(info?.source ?? ''));
+
+  if (!shortText && !text) {
+    throw new Error(`Invalid surah info payload for surah ${surah}: empty content.`);
+  }
+
+  return {
+    surah,
+    shortText,
+    text,
+    source,
+  };
 }
 
 /**
@@ -507,4 +542,87 @@ export async function fetchSurahTafsir(
     packId,
     sha256: saved.sha256,
   };
+}
+
+/**
+ * Fetches Surah-level introduction metadata cache-first from Quran Foundation,
+ * falling back to English (`language=en`) if Bangla info fails or is empty.
+ */
+export async function fetchSurahInfo(
+  surah: number,
+  lang: Lang,
+  options?: ApiClientOptions,
+): Promise<FetchResult<SurahInfo>> {
+  assertValidSurahNumber(surah);
+
+  const packId = buildSurahInfoPackId(surah, lang);
+
+  if (!options?.forceRefresh) {
+    const cached = await getPack<SurahInfo>(packId);
+    if (cached) {
+      return {
+        data: cached.data,
+        fromCache: true,
+        packId,
+        sha256: cached.sha256,
+      };
+    }
+  }
+
+  const expectedSha256 = resolveExpectedSha256(
+    packId,
+    options,
+    options?.expectedSha256,
+  );
+
+  try {
+    const rawPayload = await fetchRawText(
+      buildSurahInfoUrl(surah, lang),
+      options?.fetchImpl,
+    );
+    const saved = await saveVerifiedPack<SurahInfo>({
+      id: packId,
+      kind: 'tafsir',
+      lang,
+      version: '1',
+      rawPayload,
+      expectedSha256,
+      parse: (raw) => parseSurahInfo(raw, surah),
+    });
+    return {
+      data: saved.data,
+      fromCache: false,
+      packId,
+      sha256: saved.sha256,
+    };
+  } catch (primaryErr) {
+    if (primaryErr instanceof IntegrityError || lang !== 'bn') {
+      throw primaryErr;
+    }
+
+    const fallbackRaw = await fetchRawText(
+      buildSurahInfoUrl(surah, 'en'),
+      options?.fetchImpl,
+    );
+    const fallbackExpectedSha256 = resolveExpectedSha256(
+      buildSurahInfoPackId(surah, 'en'),
+      options,
+      undefined,
+    );
+    const saved = await saveVerifiedPack<SurahInfo>({
+      id: packId,
+      kind: 'tafsir',
+      lang,
+      version: '1',
+      rawPayload: fallbackRaw,
+      expectedSha256: fallbackExpectedSha256,
+      parse: (raw) => parseSurahInfo(raw, surah),
+    });
+    return {
+      data: saved.data,
+      fromCache: false,
+      packId,
+      sha256: saved.sha256,
+    };
+  }
 }

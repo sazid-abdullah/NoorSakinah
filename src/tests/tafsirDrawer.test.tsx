@@ -33,6 +33,20 @@ describe('TafsirDrawer', () => {
   it('loads tafsir, sanitizes HTML, switches editions, and shows Cached offline on reopen', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.includes('en-al-jalalayn')) {
+        return new Response(
+          JSON.stringify({
+            ayahs: [
+              {
+                surah: 1,
+                ayah: 1,
+                text: '<p>Al-Jalalayn <strong>explanation</strong><script>alert(1)</script></p>',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes('en-tafisr-ibn-kathir')) {
         return new Response(
           JSON.stringify({
@@ -40,7 +54,7 @@ describe('TafsirDrawer', () => {
               {
                 surah: 1,
                 ayah: 1,
-                text: '<p>Ibn Kathir <strong>explanation</strong><script>alert(1)</script></p>',
+                text: 'Ibn Kathir commentary for 1:1.',
               },
             ],
           }),
@@ -68,10 +82,16 @@ describe('TafsirDrawer', () => {
     const { unmount } = renderDrawer(target, vi.fn(), fetchMock as unknown as typeof fetch);
 
     await waitFor(() => {
-      expect(screen.getByText('Ibn Kathir explanation')).toBeTruthy();
+      expect(screen.getByText('Al-Jalalayn explanation')).toBeTruthy();
     });
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.queryByText(/alert\(1\)/)).toBeNull();
+
+    // Switch edition to Tafsir Ibn Kathir
+    fireEvent.click(screen.getByRole('button', { name: 'Tafsir Ibn Kathir' }));
+    await waitFor(() => {
+      expect(screen.getByText('Ibn Kathir commentary for 1:1.')).toBeTruthy();
+    });
 
     // Switch edition to Maarif-ul-Quran
     fireEvent.click(screen.getByRole('button', { name: 'Maarif-ul-Quran' }));
@@ -86,7 +106,7 @@ describe('TafsirDrawer', () => {
     renderDrawer(target, vi.fn(), fetchMock as unknown as typeof fetch);
 
     await waitFor(() => {
-      expect(screen.getByText('Ibn Kathir explanation')).toBeTruthy();
+      expect(screen.getByText('Al-Jalalayn explanation')).toBeTruthy();
     });
     expect(screen.getByText('Cached offline')).toBeTruthy();
     expect(fetchMock.mock.calls.length).toBe(callsBeforeReopen);

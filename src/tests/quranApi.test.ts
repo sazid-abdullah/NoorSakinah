@@ -11,6 +11,8 @@ import {
   buildChaptersFallbackPackId,
   buildChaptersPackId,
   buildChaptersUrl,
+  buildSurahInfoPackId,
+  buildSurahInfoUrl,
   buildTafsirSurahUrl,
   buildTranslationSurahPackId,
   buildTranslationSurahUrl,
@@ -22,6 +24,7 @@ import { IntegrityError, sha256Hex } from '../services/integrity';
 import { clearAllPacks, closeOfflineDb, listPacks } from '../services/offlineDb';
 import {
   assertValidSurahNumber,
+  fetchSurahInfo,
   fetchSurahList,
   fetchSurahTafsir,
   fetchSurahVerses,
@@ -55,14 +58,29 @@ describe('contentRegistry & HTML sanitization', () => {
       `${QURAN_API_CDN_BASE}/editions/eng-mustafakhattaba/2.min.json`,
     );
 
-    expect(getDefaultTafsirSlug('bn')).toBe('bn-tafseer-ibn-e-kaseer');
-    expect(getDefaultTafsirSlug('en')).toBe('en-tafisr-ibn-kathir');
-    expect(TAFSIR_EDITIONS.bn.map((e) => e.slug)).toContain('bn-tafsir-abu-bakr-zakaria');
-    expect(TAFSIR_EDITIONS.en.map((e) => e.slug)).toContain('en-tafsir-maarif-ul-quran');
+    expect(getDefaultTafsirSlug('bn')).toBe('bn-tafsir-ahsanul-bayaan');
+    expect(getDefaultTafsirSlug('en')).toBe('en-al-jalalayn');
+    expect(TAFSIR_EDITIONS.bn.map((e) => e.slug)).toEqual([
+      'bn-tafsir-ahsanul-bayaan',
+      'bn-tafsir-abu-bakr-zakaria',
+      'bn-tafseer-ibn-e-kaseer',
+    ]);
+    expect(TAFSIR_EDITIONS.en.map((e) => e.slug)).toEqual([
+      'en-al-jalalayn',
+      'en-tafisr-ibn-kathir',
+      'en-tafsir-maarif-ul-quran',
+    ]);
 
-    expect(buildTafsirSurahUrl('bn-tafseer-ibn-e-kaseer', 1)).toBe(
-      `${TAFSIR_API_CDN_BASE}/tafsir/bn-tafseer-ibn-e-kaseer/1.json`,
+    expect(buildTafsirSurahUrl('bn-tafsir-ahsanul-bayaan', 1)).toBe(
+      `${TAFSIR_API_CDN_BASE}/tafsir/bn-tafsir-ahsanul-bayaan/1.json`,
     );
+    expect(buildSurahInfoUrl(1, 'bn')).toBe(
+      `${QURAN_FOUNDATION_BASE}/chapters/1/info?language=bn`,
+    );
+    expect(buildSurahInfoUrl(1, 'en')).toBe(
+      `${QURAN_FOUNDATION_BASE}/chapters/1/info?language=en`,
+    );
+    expect(buildSurahInfoPackId(1, 'bn')).toBe('quran-surah-info-bn-1-v1');
   });
 
   it('stripHtmlToSafeText removes script/style blocks and tags while preserving Arabic/Bangla and decoding entities', () => {
@@ -429,5 +447,98 @@ describe('quranApi cache-first verified service', () => {
         },
       }),
     ).rejects.toThrow(IntegrityError);
+  });
+
+  it('fetchSurahInfo loads cache-first, sanitizes HTML, falls back from bn to en on failure or empty payload, and validates surah range', async () => {
+    for (const invalid of [0, 115, 1.5, Number.NaN, -1]) {
+      await expect(fetchSurahInfo(invalid, 'en')).rejects.toThrow(RangeError);
+    }
+
+    const enFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        chapter_info: {
+          short_text: '<p>Opening chapter <strong>summary</strong><script>evil()</script></p>',
+          text: '<p>Para 1</p>\n\n<p>Para 2</p>',
+          source: '<span>Sayyid Abul Ala Maududi</span>',
+        },
+      }),
+    );
+
+    const first = await fetchSurahInfo(1, 'en', { fetchImpl: enFetch });
+    expect(first.fromCache).toBe(false);
+    expect(first.packId).toBe(buildSurahInfoPackId(1, 'en'));
+    expect(first.data).toEqual({
+      surah: 1,
+      shortText: 'Opening chapter summary',
+      text: 'Para 1\n\nPara 2',
+      source: 'Sayyid Abul Ala Maududi',
+    });
+
+    const cached = await fetchSurahInfo(1, 'en', {
+      fetchImpl: vi.fn<typeof fetch>().mockRejectedValue(new Error('Offline')),
+    });
+    expect(cached.fromCache).toBe(true);
+    expect(cached.data).toEqual(first.data);
+
+    const bnFallbackOnHttpError = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/chapters/2/info?language=bn')) {
+        return jsonResponse({ error: 'not found' }, 404);
+      }
+      if (url.includes('/chapters/2/info?language=en')) {
+        return jsonResponse({
+          chapter_info: {
+            short_text: 'English fallback short summary.',
+            text: 'English fallback full introduction.',
+            source: 'Ibn Kathir',
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const bnRes1 = await fetchSurahInfo(2, 'bn', {
+      fetchImpl: bnFallbackOnHttpError,
+      expectedSha256: '0'.repeat(64),
+    });
+    expect(bnRes1.fromCache).toBe(false);
+    expect(bnRes1.packId).toBe(buildSurahInfoPackId(2, 'bn'));
+    expect(bnRes1.data).toEqual({
+      surah: 2,
+      shortText: 'English fallback short summary.',
+      text: 'English fallback full introduction.',
+      source: 'Ibn Kathir',
+    });
+
+    const bnFallbackOnEmpty = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/chapters/3/info?language=bn')) {
+        return jsonResponse({
+          chapter_info: {
+            short_text: '   ',
+            text: '<p>  </p>',
+            source: 'Unknown',
+          },
+        });
+      }
+      if (url.includes('/chapters/3/info?language=en')) {
+        return jsonResponse({
+          chapter_info: {
+            short_text: 'Surah Al-Imran summary.',
+            text: '',
+            source: 'Quran Foundation',
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const bnRes2 = await fetchSurahInfo(3, 'bn', { fetchImpl: bnFallbackOnEmpty });
+    expect(bnRes2.data).toEqual({
+      surah: 3,
+      shortText: 'Surah Al-Imran summary.',
+      text: '',
+      source: 'Quran Foundation',
+    });
   });
 });

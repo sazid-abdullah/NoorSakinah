@@ -35,20 +35,28 @@ export const TRANSLATION_EDITIONS: Readonly<Record<Lang, readonly EditionEntry[]
 export const TAFSIR_EDITIONS: Readonly<Record<Lang, readonly EditionEntry[]>> = {
   bn: [
     {
-      slug: 'bn-tafseer-ibn-e-kaseer',
-      label: 'Tafsir Ibn Kathir (Bangla)',
+      slug: 'bn-tafsir-ahsanul-bayaan',
+      label: 'Tafsir Ahsanul Bayaan',
       isDefault: true,
     },
     {
       slug: 'bn-tafsir-abu-bakr-zakaria',
       label: 'Tafsir Abu Bakr Zakaria',
     },
+    {
+      slug: 'bn-tafseer-ibn-e-kaseer',
+      label: 'Tafsir Ibn Kathir (Bangla)',
+    },
   ],
   en: [
     {
+      slug: 'en-al-jalalayn',
+      label: 'Tafsir Al-Jalalayn',
+      isDefault: true,
+    },
+    {
       slug: 'en-tafisr-ibn-kathir',
       label: 'Tafsir Ibn Kathir',
-      isDefault: true,
     },
     {
       slug: 'en-tafsir-maarif-ul-quran',
@@ -93,6 +101,10 @@ export function buildTafsirSurahUrl(tafsirSlug: string, surah: number): string {
   return `${TAFSIR_API_CDN_BASE}/tafsir/${encodeURIComponent(tafsirSlug)}/${surah}.json`;
 }
 
+export function buildSurahInfoUrl(surah: number, lang: Lang): string {
+  return `${QURAN_FOUNDATION_BASE}/chapters/${surah}/info?language=${lang === 'bn' ? 'bn' : 'en'}`;
+}
+
 export function buildChaptersPackId(): string {
   return 'quran-chapters-v1';
 }
@@ -111,6 +123,10 @@ export function buildTranslationSurahPackId(editionSlug: string, surah: number):
 
 export function buildTafsirSurahPackId(tafsirSlug: string, surah: number): string {
   return `quran-tafsir-${tafsirSlug}-${surah}-v1`;
+}
+
+export function buildSurahInfoPackId(surah: number, lang: Lang): string {
+  return `quran-surah-info-${lang}-${surah}-v1`;
 }
 
 /**

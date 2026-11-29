@@ -53,3 +53,6 @@
 
 ## Step 7D — Device Testing Fixes, Cream Light Polish & Android Branding (2026-11-29)
 - Added top-level JSON array Tafsir parsing (`src/services/quranApi.ts`) with paragraph-preserving HTML sanitization (`src/services/contentRegistry.ts`), fixed mobile Surah grid overflow and bottom audio-bar alignment while enriching Cream Light (`css/style.css`), generated branded Android icons/splash from `public/logo.png`, and aligned `.github/workflows/deploy-web.yml` to Node 22.
+
+## Step 7E-1 — Concise Default Tafsir Editions & Surah Info API (2026-11-29)
+- Set `bn-tafsir-ahsanul-bayaan` and `en-al-jalalayn` as concise default Tafsir editions while preserving classical editions, added `buildSurahInfoUrl`/`buildSurahInfoPackId` (`src/services/contentRegistry.ts`), added cache-first `fetchSurahInfo()` with `bn`→`en` fallback and hardened `parseTafsirEntries()` (`src/services/quranApi.ts`), and updated tests in `src/tests/quranApi.test.ts` and `src/tests/tafsirDrawer.test.tsx`.
