@@ -1,0 +1,387 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { HADITH_COLLECTIONS } from '../services/hadithRegistry';
+import { clearAllPacks, closeOfflineDb } from '../services/offlineDb';
+import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
+import { HadithView, type HadithViewProps } from '../views/HadithView';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function renderHadithView(props: HadithViewProps = {}) {
+  return render(
+    <PreferencesProvider>
+      <HadithView {...props} />
+    </PreferencesProvider>,
+  );
+}
+
+const INFO_PAYLOAD = {
+  bukhari: {
+    metadata: {
+      sections: {
+        '0': '',
+        '1': 'Revelation',
+        '2': 'Belief',
+      },
+      section_details: {
+        '1': { hadithnumber_first: 1, hadithnumber_last: 7 },
+        '2': { hadithnumber_first: 8, hadithnumber_last: 58 },
+      },
+    },
+  },
+  abudawud: {
+    metadata: {
+      sections: {
+        '1': 'Purification',
+      },
+      section_details: {
+        '1': { hadithnumber_first: 1, hadithnumber_last: 390 },
+      },
+    },
+  },
+};
+
+function createHappyFetch(): typeof fetch {
+  return vi.fn<typeof fetch>(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/info.json')) {
+      return jsonResponse(INFO_PAYLOAD);
+    }
+    if (url.includes('/eng-bukhari/sections/1.min.json')) {
+      return jsonResponse({
+        metadata: { section: { '1': 'Revelation' } },
+        hadiths: [
+          {
+            hadithnumber: 1,
+            arabicnumber: 1,
+            text: 'The reward of deeds depends upon the intentions.',
+            grades: [{ name: 'Al-Albani', grade: 'Sahih' }],
+            reference: { book: 1, hadith: 1 },
+          },
+          {
+            hadithnumber: 2,
+            arabicnumber: 2,
+            text: 'How is the Divine Inspiration revealed to you?',
+            grades: [],
+            reference: { book: 1, hadith: 2 },
+          },
+        ],
+      });
+    }
+    if (url.includes('/ara-bukhari/sections/1.min.json')) {
+      return jsonResponse({
+        metadata: { section: { '1': 'بدء الوحي' } },
+        hadiths: [
+          { hadithnumber: 1, arabicnumber: 1, text: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ' },
+          { hadithnumber: 2, arabicnumber: 2, text: 'كَيْفَ يَأْتِيكَ الْوَحْيُ' },
+        ],
+      });
+    }
+    if (url.includes('/eng-bukhari/sections/2.min.json')) {
+      return jsonResponse({
+        metadata: { section: { '2': 'Belief' } },
+        hadiths: [
+          {
+            hadithnumber: 8,
+            arabicnumber: 8,
+            text: 'Islam is based on five pillars.',
+            grades: [],
+            reference: { book: 2, hadith: 1 },
+          },
+        ],
+      });
+    }
+    if (url.includes('/ara-bukhari/sections/2.min.json')) {
+      return jsonResponse({
+        metadata: { section: { '2': 'الإيمان' } },
+        hadiths: [
+          { hadithnumber: 8, arabicnumber: 8, text: 'بُنِيَ الإِسْلاَمُ عَلَى خَمْسٍ' },
+        ],
+      });
+    }
+    return jsonResponse({ error: 'Not found' }, 404);
+  });
+}
+
+describe('HadithView', () => {
+  beforeEach(async () => {
+    window.localStorage.clear();
+    await clearAllPacks();
+  });
+
+  afterEach(() => {
+    closeOfflineDb();
+  });
+
+  it('renders all 7 collections in EN and displays Bangla + secondary English + Arabic titles in BN', () => {
+    renderHadithView({ fetchImpl: createHappyFetch() });
+
+    expect(
+      screen.getByRole('heading', { name: 'Hadith Collections' }),
+    ).toBeTruthy();
+    for (const col of HADITH_COLLECTIONS) {
+      expect(screen.getByText(col.nameEn)).toBeTruthy();
+      expect(screen.getByText(col.nameAr)).toBeTruthy();
+    }
+
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+    renderHadithView({ fetchImpl: createHappyFetch() });
+
+    expect(screen.getByRole('heading', { name: 'হাদিস সংকলন' })).toBeTruthy();
+    expect(screen.getByText('সহীহ বুখারী')).toBeTruthy();
+    expect(screen.getByText('চল্লিশ হাদীস (নববী)')).toBeTruthy();
+  });
+
+  it('loads chapters for a selected collection and filters them by title or number', async () => {
+    renderHadithView({ fetchImpl: createHappyFetch() });
+
+    fireEvent.click(screen.getByRole('button', { name: /Sahih al-Bukhari/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Revelation')).toBeTruthy();
+      expect(screen.getByText('Belief')).toBeTruthy();
+    });
+    expect(screen.getByText('#1–7')).toBeTruthy();
+
+    const searchInput = screen.getByRole('searchbox', {
+      name: 'Search hadith chapters',
+    });
+    fireEvent.change(searchInput, { target: { value: 'belief' } });
+
+    expect(screen.queryByText('Revelation')).toBeNull();
+    expect(screen.getByText('Belief')).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: '1' } });
+    expect(screen.getByText('Revelation')).toBeTruthy();
+    expect(screen.queryByText('Belief')).toBeNull();
+
+    fireEvent.change(searchInput, { target: { value: 'nonexistent' } });
+    expect(
+      screen.getByText('No matching chapters or hadiths found.'),
+    ).toBeTruthy();
+  });
+
+  it('opens a chapter to display Arabic, localized text, grades, reference, and Cached offline badge on reopen', async () => {
+    const fetchMock = createHappyFetch();
+    renderHadithView({ fetchImpl: fetchMock });
+
+    fireEvent.click(screen.getByRole('button', { name: /Sahih al-Bukhari/ }));
+    await waitFor(() => {
+      expect(screen.getByText('Revelation')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Revelation/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The reward of deeds depends upon the intentions.'),
+      ).toBeTruthy();
+    });
+
+    const arabicNode = screen.getByText('إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ');
+    expect(arabicNode.getAttribute('dir')).toBe('rtl');
+    expect(arabicNode.getAttribute('lang')).toBe('ar');
+    expect(screen.getByText('Hadith #1')).toBeTruthy();
+    expect(screen.getByText('Reference: Book 1, Hadith 1')).toBeTruthy();
+    expect(screen.getByText('Al-Albani: Sahih')).toBeTruthy();
+    expect(screen.queryByText('Cached offline')).toBeNull();
+
+    // Filter inside chapter
+    const hadithSearch = screen.getByRole('searchbox', { name: 'Search hadiths' });
+    fireEvent.change(hadithSearch, { target: { value: 'intentions' } });
+    expect(
+      screen.getByText('The reward of deeds depends upon the intentions.'),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText('How is the Divine Inspiration revealed to you?'),
+    ).toBeNull();
+    fireEvent.change(hadithSearch, { target: { value: '' } });
+
+    // Go back to chapters and reopen chapter 1 offline
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Chapters' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Revelation/ })).toBeTruthy();
+    });
+
+    const callsBeforeReopen = (fetchMock as ReturnType<typeof vi.fn>).mock.calls
+      .length;
+    fireEvent.click(screen.getByRole('button', { name: /Revelation/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The reward of deeds depends upon the intentions.'),
+      ).toBeTruthy();
+    });
+    expect(screen.getByText('Cached offline')).toBeTruthy();
+    expect((fetchMock as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+      callsBeforeReopen,
+    );
+  });
+
+  it('supports Prev/Next chapter navigation with disabled boundary states', async () => {
+    const controlled = renderHadithView({
+      selectedCollection: 'bukhari',
+      selectedSection: 1,
+      fetchImpl: createHappyFetch(),
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The reward of deeds depends upon the intentions.'),
+      ).toBeTruthy();
+    });
+
+    expect(
+      (screen.getByRole('button', { name: 'Prev Chapter' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Next Chapter' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    controlled.unmount();
+
+    renderHadithView({ fetchImpl: createHappyFetch() });
+    fireEvent.click(screen.getByRole('button', { name: /Sahih al-Bukhari/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Revelation')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Revelation/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The reward of deeds depends upon the intentions.'),
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next Chapter' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Islam is based on five pillars.')).toBeTruthy();
+    });
+
+    expect(
+      (screen.getByRole('button', { name: 'Prev Chapter' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: 'Next Chapter' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it('renders localized text cleanly when Arabic fails and degrades to empty string', async () => {
+    const noArabicFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/info.json')) {
+        return jsonResponse(INFO_PAYLOAD);
+      }
+      if (url.includes('/eng-abudawud/sections/1.min.json')) {
+        return jsonResponse({
+          metadata: { section: { '1': 'Purification' } },
+          hadiths: [
+            {
+              hadithnumber: 1,
+              arabicnumber: 1,
+              text: 'Narrated Mughirah: He went to a far-off place.',
+              grades: [],
+            },
+          ],
+        });
+      }
+      return jsonResponse({ error: 'Arabic unavailable' }, 503);
+    });
+
+    renderHadithView({
+      selectedCollection: 'abudawud',
+      selectedSection: 1,
+      fetchImpl: noArabicFetch,
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Narrated Mughirah: He went to a far-off place.'),
+      ).toBeTruthy();
+    });
+    expect(document.querySelector('.hadith-arabic')).toBeNull();
+  });
+
+  it('shows error alerts and recovers cleanly on Retry in both section list and reader', async () => {
+    let failInfo = true;
+    let failSection = true;
+
+    const flakyFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/info.json')) {
+        if (failInfo) {
+          return jsonResponse({ error: 'Down' }, 500);
+        }
+        return jsonResponse(INFO_PAYLOAD);
+      }
+      if (url.includes('/eng-bukhari/sections/1.min.json')) {
+        if (failSection) {
+          return jsonResponse({ error: 'Down' }, 500);
+        }
+        return jsonResponse({
+          metadata: { section: { '1': 'Revelation' } },
+          hadiths: [
+            {
+              hadithnumber: 1,
+              arabicnumber: 1,
+              text: 'Recovered hadith narration.',
+              grades: [],
+            },
+          ],
+        });
+      }
+      if (url.includes('/ara-bukhari/sections/1.min.json')) {
+        return jsonResponse({
+          metadata: { section: { '1': 'بدء الوحي' } },
+          hadiths: [{ hadithnumber: 1, arabicnumber: 1, text: 'وحي' }],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderHadithView({ fetchImpl: flakyFetch });
+
+    fireEvent.click(screen.getByRole('button', { name: /Sahih al-Bukhari/ }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy();
+    });
+    expect(
+      screen.getByText('Could not load hadith data. Please try again.'),
+    ).toBeTruthy();
+
+    failInfo = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Revelation')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Revelation/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy();
+    });
+
+    failSection = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Recovered hadith narration.')).toBeTruthy();
+    });
+  });
+});

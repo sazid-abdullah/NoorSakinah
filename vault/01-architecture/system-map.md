@@ -23,6 +23,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/store/worshipTracker.tsx` — `WorshipTrackerProvider` and `useWorshipTracker()` managing local-first daily 5x Salat check-ins, prayer streaks, Quran/study progress (`noorsakinah_worship_v1`), and deterministic `mergeWorshipStates` for cloud sync.
 - `src/store/authSync.tsx` — `AuthSyncProvider` and `useAuthSync()` orchestrating optional Google Sign-In, deterministic Worship + Bookmarks merge on auth change, debounced Firestore auto-save, and account-switch/offline safety.
 - `src/views/QuranView.tsx` — Searchable 114-surah browser and bilingual ayah reader with bookmarking, `Play Surah` / per-ayah `Play`/`Pause` controls, active-ayah highlighting, and `onOpenTafsir` integration.
+- `src/views/HadithView.tsx` — Three-level Hadith browser and reader (7 collections grid, searchable chapter list, and bilingual/Arabic hadith reader with grades, references, `Cached offline` badge, and Prev/Next chapter navigation) wired to `#/hadith[/:collection[/:section]]`.
 - `src/views/TodayView.tsx` — Daily dashboard featuring 5x Salat check-ins, prayer streaks, Quran/study progress bar & quick-log actions, and Continue Reading CTA.
 - `src/views/StudyView.tsx` — Personal study hub listing saved ayah bookmarks and an IndexedDB SHA-256-verified Offline Content Pack Manager.
 - `src/components/AudioPlayerBar.tsx` — Persistent accessible audio player bar displaying active surah/ayah, localized reciter name, loading/error status, and Prev/Play-Pause-Retry/Next/Stop controls.
@@ -37,6 +38,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/quranApi.test.ts` — Unit tests for `contentRegistry.ts` and `quranApi.ts` with mocked `fetchImpl` and `fake-indexeddb/auto`.
 - `src/tests/hadithApi.test.ts` — Unit tests for `hadithRegistry.ts` and `hadithApi.ts` covering URL/guard helpers, shared `info.json` caching, EN/BN + Arabic merging, `bn`→`en` fallback, graceful Arabic failure, and `IntegrityError` guards.
 - `src/tests/quranView.test.tsx` — Component tests for `BookmarksProvider` and `QuranView`.
+- `src/tests/hadithView.test.tsx` — Component tests for `HadithView` covering 7 collections (`en`/`bn`), chapter loading & search, hadith reader (Arabic, localized text, grades, reference, `Cached offline` badge), Prev/Next chapter navigation, graceful empty Arabic, and error retry.
 - `src/tests/tafsirDrawer.test.tsx` — Component tests for `TafsirDrawer` loading, edition switching, missing-ayah fallback, error retry, and `Escape`/backdrop close.
 - `src/tests/audioPlayer.test.tsx` — Unit and component tests for `audioRegistry.ts` and `AudioPlayerProvider` (playback, auto-advance, `localStorage` persistence, error handling, and Media Session API).
 - `src/tests/nativeMediaSession.test.ts` — Unit tests for `createMediaSessionBridge()` covering web `navigator.mediaSession`, native Capacitor plugin delegation, and silent error fallback.

@@ -104,6 +104,52 @@ function createMockFetch(): typeof fetch {
       );
     }
 
+    if (url.endsWith('/info.json')) {
+      return new Response(
+        JSON.stringify({
+          bukhari: {
+            metadata: {
+              sections: {
+                '0': '',
+                '1': 'Revelation',
+              },
+              section_details: {
+                '1': { hadithnumber_first: 1, hadithnumber_last: 7 },
+              },
+            },
+          },
+        }),
+        { status: 200 },
+      );
+    }
+
+    if (url.includes('/sections/')) {
+      if (url.includes('/ara-bukhari/')) {
+        return new Response(
+          JSON.stringify({
+            metadata: { section: { '1': 'بدء الوحي' } },
+            hadiths: [{ hadithnumber: 1, arabicnumber: 1, text: 'إنما الأعمال بالنيات' }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          metadata: { section: { '1': 'Revelation' } },
+          hadiths: [
+            {
+              hadithnumber: 1,
+              arabicnumber: 1,
+              text: 'Actions are judged by intentions.',
+              grades: [],
+              reference: { book: 1, hadith: 1 },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+
     if (url.includes('/editions/')) {
       return new Response(
         JSON.stringify({
@@ -227,6 +273,44 @@ describe('App', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('searchbox', { name: 'Search surahs' })).toBeTruthy();
+    });
+  });
+
+  it('deep-links #/hadith, #/hadith/:collection, and #/hadith/:collection/:section with safe fallbacks', async () => {
+    window.location.hash = '#/hadith';
+    renderApp();
+
+    expect(screen.getByRole('heading', { name: 'Hadith Collections' })).toBeTruthy();
+
+    window.location.hash = '#/hadith/bukhari';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Revelation')).toBeTruthy();
+    });
+
+    window.location.hash = '#/hadith/bukhari/1';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Actions are judged by intentions.')).toBeTruthy();
+    });
+    expect(screen.getByText('إنما الأعمال بالنيات')).toBeTruthy();
+
+    window.location.hash = '#/hadith/bukhari/abc';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('searchbox', { name: 'Search hadith chapters' }),
+      ).toBeTruthy();
+    });
+
+    window.location.hash = '#/hadith/unknown';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Hadith Collections' })).toBeTruthy();
     });
   });
 

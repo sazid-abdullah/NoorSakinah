@@ -65,3 +65,6 @@
 
 ## Step 8A — Offline-First Hadith Service Layer & `pack_meta` Store Optimization (2026-11-29)
 - Upgraded `src/services/offlineDb.ts` to `DB_VERSION = 2` with a synchronized `pack_meta` store and v1→v2 backfill so `listPacks()` skips payload blobs, and added `src/services/hadithRegistry.ts` and `src/services/hadithApi.ts` backed by `fawazahmed0/hadith-api@1`, verified in `src/tests/offlineStorage.test.ts` and `src/tests/hadithApi.test.ts`.
+
+## Step 8B — Hadith Browser & Reader UI, Deep-Linking & Styles (2026-11-29)
+- Built `src/views/HadithView.tsx` (7 collections, searchable chapters, bilingual/Arabic hadith reader with grades, references, `Cached offline` badge, and Prev/Next chapter navigation), wired `#/hadith[/:collection[/:section]]` in `src/App.tsx`, added EN/BN strings in `src/i18n/translations.ts` and mobile-safe token styles in `css/style.css`, verified in `src/tests/hadithView.test.tsx` and `src/tests/app.test.tsx`.

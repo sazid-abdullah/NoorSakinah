@@ -3,9 +3,14 @@ import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
 import { t, type TranslationKey } from './i18n/translations';
 import { AUDIO_RECITERS } from './services/audioRegistry';
+import {
+  isValidHadithCollectionId,
+  type HadithCollectionId,
+} from './services/hadithRegistry';
 import { useAudioPlayer } from './store/audioPlayer';
 import { useAuthSync, type SyncStatus } from './store/authSync';
 import { usePreferences } from './store/preferences';
+import { HadithView } from './views/HadithView';
 import { QuranView } from './views/QuranView';
 import { StudyView } from './views/StudyView';
 import { TodayView } from './views/TodayView';
@@ -19,6 +24,8 @@ export interface AppProps {
 interface ParsedRoute {
   tab: TabId;
   surah: number | null;
+  hadithCollection: HadithCollectionId | null;
+  hadithSection: number | null;
 }
 
 const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
@@ -47,24 +54,78 @@ const TABS: readonly TabMeta[] = [
 
 function parseRouteFromHash(hash: string): ParsedRoute {
   const cleaned = hash.replace(/^#\/?/, '').trim().replace(/\/+$/, '');
-  const [rawTab = '', rawParam = '', ...rest] = cleaned.split('/');
+  const [rawTab = '', rawParam = '', rawSubParam = '', ...rest] = cleaned.split('/');
   const tabLower = rawTab.toLowerCase();
 
   if (tabLower === 'quran') {
-    if (rawParam && rest.length === 0 && /^\d+$/.test(rawParam)) {
+    if (
+      rawParam &&
+      rawSubParam === '' &&
+      rest.length === 0 &&
+      /^\d+$/.test(rawParam)
+    ) {
       const surah = Number(rawParam);
       if (Number.isInteger(surah) && surah >= 1 && surah <= 114) {
-        return { tab: 'quran', surah };
+        return {
+          tab: 'quran',
+          surah,
+          hadithCollection: null,
+          hadithSection: null,
+        };
       }
     }
-    return { tab: 'quran', surah: null };
+    return {
+      tab: 'quran',
+      surah: null,
+      hadithCollection: null,
+      hadithSection: null,
+    };
+  }
+
+  if (tabLower === 'hadith') {
+    const candidateCollection = rawParam.toLowerCase();
+    if (candidateCollection && isValidHadithCollectionId(candidateCollection)) {
+      if (rawSubParam && rest.length === 0 && /^\d+$/.test(rawSubParam)) {
+        const section = Number(rawSubParam);
+        if (Number.isInteger(section) && section >= 0) {
+          return {
+            tab: 'hadith',
+            surah: null,
+            hadithCollection: candidateCollection,
+            hadithSection: section,
+          };
+        }
+      }
+      return {
+        tab: 'hadith',
+        surah: null,
+        hadithCollection: candidateCollection,
+        hadithSection: null,
+      };
+    }
+    return {
+      tab: 'hadith',
+      surah: null,
+      hadithCollection: null,
+      hadithSection: null,
+    };
   }
 
   if ((VALID_TABS as readonly string[]).includes(tabLower) && rawParam === '') {
-    return { tab: tabLower as TabId, surah: null };
+    return {
+      tab: tabLower as TabId,
+      surah: null,
+      hadithCollection: null,
+      hadithSection: null,
+    };
   }
 
-  return { tab: 'today', surah: null };
+  return {
+    tab: 'today',
+    surah: null,
+    hadithCollection: null,
+    hadithSection: null,
+  };
 }
 
 function TabIcon({ tab }: { tab: TabId }) {
@@ -143,6 +204,8 @@ export function App({ fetchImpl }: AppProps = {}) {
 
   const activeTab = route.tab;
   const selectedSurah = route.surah;
+  const selectedHadithCollection = route.hadithCollection;
+  const selectedHadithSection = route.hadithSection;
 
   useEffect(() => {
     const onHashChange = () => {
@@ -163,7 +226,12 @@ export function App({ fetchImpl }: AppProps = {}) {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
-    setRoute({ tab, surah: null });
+    setRoute({
+      tab,
+      surah: null,
+      hadithCollection: null,
+      hadithSection: null,
+    });
     setTafsirTarget(null);
   }, []);
 
@@ -172,11 +240,49 @@ export function App({ fetchImpl }: AppProps = {}) {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
-    setRoute({ tab: 'quran', surah });
+    setRoute({
+      tab: 'quran',
+      surah,
+      hadithCollection: null,
+      hadithSection: null,
+    });
     if (surah === null) {
       setTafsirTarget(null);
     }
   }, []);
+
+  const handleSelectHadithCollection = useCallback(
+    (collection: HadithCollectionId | null) => {
+      const nextHash = collection !== null ? `#/hadith/${collection}` : '#/hadith';
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
+      setRoute({
+        tab: 'hadith',
+        surah: null,
+        hadithCollection: collection,
+        hadithSection: null,
+      });
+    },
+    [],
+  );
+
+  const handleSelectHadithSection = useCallback(
+    (collection: HadithCollectionId, section: number | null) => {
+      const nextHash =
+        section !== null ? `#/hadith/${collection}/${section}` : `#/hadith/${collection}`;
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
+      setRoute({
+        tab: 'hadith',
+        surah: null,
+        hadithCollection: collection,
+        hadithSection: section,
+      });
+    },
+    [],
+  );
 
   const handleOpenTafsir = useCallback(
     (surah: number, ayah: number | null, surahName: string, totalAyahs?: number) => {
@@ -275,6 +381,16 @@ export function App({ fetchImpl }: AppProps = {}) {
               selectedSurah={selectedSurah}
               onSelectSurah={handleSelectSurah}
               onOpenTafsir={handleOpenTafsir}
+              fetchImpl={fetchImpl}
+            />
+          )}
+
+          {activeTab === 'hadith' && (
+            <HadithView
+              selectedCollection={selectedHadithCollection}
+              selectedSection={selectedHadithSection}
+              onSelectCollection={handleSelectHadithCollection}
+              onSelectSection={handleSelectHadithSection}
               fetchImpl={fetchImpl}
             />
           )}
