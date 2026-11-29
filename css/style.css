@@ -1672,3 +1672,184 @@ a:focus-visible {
   font-size: 0.75rem;
   font-weight: 600;
 }
+
+/* Prayer Times Card */
+.prayer-times-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prayer-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.prayer-hijri-meta {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--gold);
+}
+
+.prayer-times-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prayer-city-select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border-strong);
+  background-color: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.prayer-city-select:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+
+.prayer-school-toggle {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prayer-method-note {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+
+.prayer-status-message {
+  margin: 0.25rem 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.prayer-error-box {
+  padding: 0.9rem 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--gold-soft);
+  border: 1px solid var(--gold);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.prayer-error-box p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.prayer-next-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: 0.75rem;
+  background-color: var(--teal-soft);
+  border: 1px solid var(--teal);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prayer-next-main,
+.prayer-next-timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.prayer-next-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--teal);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.prayer-next-name {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.prayer-next-clock {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.prayer-next-countdown {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.prayer-times-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 640px) {
+  .prayer-times-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.prayer-time-tile {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.75rem;
+  background-color: var(--control-bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.prayer-time-tile-next {
+  border-color: var(--gold);
+  background-color: var(--gold-soft);
+}
+
+.prayer-time-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.prayer-time-tile-next .prayer-time-name {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.prayer-time-value {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}

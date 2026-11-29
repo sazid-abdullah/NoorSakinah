@@ -373,6 +373,7 @@ export function App({ fetchImpl }: AppProps = {}) {
             <TodayView
               onOpenSurah={handleSelectSurah}
               onOpenQuran={() => navigateToTab('quran')}
+              fetchImpl={fetchImpl}
             />
           )}
 

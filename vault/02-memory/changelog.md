@@ -71,3 +71,6 @@
 
 ## Step 8C — Offline-First AlAdhan Hanafi Prayer Times Service (2026-11-29)
 - Added `src/services/prayerTimesApi.ts` (8 Bangladesh presets defaulting to Dhaka/Karachi/Hanafi, preference storage helpers, monthly IndexedDB caching with `kind: 'prayer'`, 12h `en`/`bn` formatting, and next-prayer countdown calculation), verified in `src/tests/prayerTimesApi.test.ts`.
+
+## Step 8D — Prayer Times Card in TodayView, i18n & Styles (2026-11-29)
+- Integrated the offline-first AlAdhan Hanafi Prayer Times card into `src/views/TodayView.tsx` (wired via `fetchImpl` in `src/App.tsx`) with `en`/`bn` strings in `src/i18n/translations.ts` and mobile-safe token styles in `css/style.css`, verified in `src/tests/todayAndStudyView.test.tsx`.

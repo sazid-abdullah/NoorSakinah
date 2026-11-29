@@ -1,8 +1,22 @@
+import { useEffect, useState } from 'react';
 import { t, type TranslationKey } from '../i18n/translations';
+import {
+  BANGLADESH_CITY_PRESETS,
+  type DailyPrayerSchedule,
+  type PrayerLocationPrefs,
+  type PrayerSchool,
+  computeNextPrayer,
+  fetchDailyPrayerTimes,
+  formatCountdown,
+  formatPrayerTime12h,
+  loadPrayerPrefs,
+  savePrayerPrefs,
+} from '../services/prayerTimesApi';
 import { useBookmarks } from '../store/bookmarks';
 import { usePreferences } from '../store/preferences';
 import {
   SALAT_NAMES,
+  getLocalDateKey,
   useWorshipTracker,
   type SalatName,
 } from '../store/worshipTracker';
@@ -10,6 +24,8 @@ import {
 export interface TodayViewProps {
   onOpenSurah: (surah: number) => void;
   onOpenQuran: () => void;
+  fetchImpl?: typeof fetch;
+  now?: Date;
 }
 
 const SALAT_LABEL_KEYS: Record<SalatName, TranslationKey> = {
@@ -20,7 +36,29 @@ const SALAT_LABEL_KEYS: Record<SalatName, TranslationKey> = {
   isha: 'salatIsha',
 };
 
-export function TodayView({ onOpenSurah, onOpenQuran }: TodayViewProps) {
+type PrayerSlotKey = SalatName | 'sunrise';
+
+interface PrayerSlotMeta {
+  key: PrayerSlotKey;
+  labelKey: TranslationKey;
+  isFard: boolean;
+}
+
+const PRAYER_SLOTS: readonly PrayerSlotMeta[] = [
+  { key: 'fajr', labelKey: 'salatFajr', isFard: true },
+  { key: 'sunrise', labelKey: 'prayerSunrise', isFard: false },
+  { key: 'dhuhr', labelKey: 'salatDhuhr', isFard: true },
+  { key: 'asr', labelKey: 'salatAsr', isFard: true },
+  { key: 'maghrib', labelKey: 'salatMaghrib', isFard: true },
+  { key: 'isha', labelKey: 'salatIsha', isFard: true },
+];
+
+export function TodayView({
+  onOpenSurah,
+  onOpenQuran,
+  fetchImpl,
+  now,
+}: TodayViewProps) {
   const { prefs } = usePreferences();
   const {
     state,
@@ -33,10 +71,252 @@ export function TodayView({ onOpenSurah, onOpenQuran }: TodayViewProps) {
   } = useWorshipTracker();
   const { lastRead } = useBookmarks();
 
+  const [prayerPrefs, setPrayerPrefs] = useState<PrayerLocationPrefs>(() =>
+    loadPrayerPrefs(),
+  );
+  const [tickNow, setTickNow] = useState<Date>(() => now ?? new Date());
+  const clockNow = now ?? tickNow;
+  const prayerDateKey = getLocalDateKey(clockNow);
+
+  const [schedule, setSchedule] = useState<DailyPrayerSchedule | null>(null);
+  const [prayerFromCache, setPrayerFromCache] = useState<boolean>(false);
+  const [prayerLoading, setPrayerLoading] = useState<boolean>(true);
+  const [prayerError, setPrayerError] = useState<boolean>(false);
+  const [prayerRetryTick, setPrayerRetryTick] = useState<number>(0);
+
+  useEffect(() => {
+    if (now !== undefined) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      setTickNow(new Date());
+    }, 60_000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [now]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPrayerLoading(true);
+    setPrayerError(false);
+
+    const [yearNum, monthNum, dayNum] = prayerDateKey.split('-').map(Number);
+    const requestDate = new Date(yearNum, monthNum - 1, dayNum);
+    const activePrefs: PrayerLocationPrefs = {
+      city: prayerPrefs.city,
+      country: prayerPrefs.country,
+      method: prayerPrefs.method,
+      school: prayerPrefs.school,
+    };
+
+    fetchDailyPrayerTimes(requestDate, activePrefs, { fetchImpl })
+      .then((result) => {
+        if (!cancelled) {
+          setSchedule(result.data);
+          setPrayerFromCache(result.fromCache);
+          setPrayerLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSchedule(null);
+          setPrayerFromCache(false);
+          setPrayerError(true);
+          setPrayerLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    prayerDateKey,
+    prayerPrefs.city,
+    prayerPrefs.country,
+    prayerPrefs.method,
+    prayerPrefs.school,
+    fetchImpl,
+    prayerRetryTick,
+  ]);
+
+  const handleCityChange = (nextCityValue: string) => {
+    const preset =
+      BANGLADESH_CITY_PRESETS.find(
+        (item) => item.id === nextCityValue || item.city === nextCityValue,
+      ) ?? BANGLADESH_CITY_PRESETS[0];
+
+    setPrayerPrefs((prev) => {
+      const next: PrayerLocationPrefs = {
+        ...prev,
+        city: preset.city,
+        country: preset.country,
+      };
+      savePrayerPrefs(next);
+      return next;
+    });
+  };
+
+  const handleSchoolChange = (school: PrayerSchool) => {
+    setPrayerPrefs((prev) => {
+      if (prev.school === school) {
+        return prev;
+      }
+      const next: PrayerLocationPrefs = {
+        ...prev,
+        school,
+      };
+      savePrayerPrefs(next);
+      return next;
+    });
+  };
+
+  const selectedCityId =
+    BANGLADESH_CITY_PRESETS.find(
+      (item) => item.city.toLowerCase() === prayerPrefs.city.toLowerCase(),
+    )?.id ?? BANGLADESH_CITY_PRESETS[0].id;
+
+  const nextPrayer = schedule ? computeNextPrayer(schedule, clockNow) : null;
+  const hijriText =
+    schedule &&
+    (schedule.hijri.day || schedule.hijri.monthEn || schedule.hijri.year)
+      ? `${schedule.hijri.day} ${schedule.hijri.monthEn} ${schedule.hijri.year} AH`.trim()
+      : null;
+
   const progressValue = Math.min(todayRecord.ayahsRead, state.dailyAyahGoal);
 
   return (
     <div className="today-stack">
+      <section
+        className="today-card prayer-times-card"
+        aria-labelledby="today-prayer-times-heading"
+      >
+        <div className="today-card-header">
+          <h2 id="today-prayer-times-heading" className="today-card-title">
+            {t(prefs.lang, 'todayPrayerTimesHeading')}
+          </h2>
+          <div className="prayer-header-meta">
+            {hijriText && <span className="prayer-hijri-meta">{hijriText}</span>}
+            {prayerFromCache && (
+              <span className="status-badge">{t(prefs.lang, 'quranCachedBadge')}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="prayer-times-controls">
+          <select
+            className="prayer-city-select"
+            aria-label={t(prefs.lang, 'prayerCityLabel')}
+            value={selectedCityId}
+            onChange={(e) => handleCityChange(e.target.value)}
+          >
+            {BANGLADESH_CITY_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {prefs.lang === 'bn' ? preset.labelBn : preset.labelEn}
+              </option>
+            ))}
+          </select>
+
+          <div
+            className="segmented-control prayer-school-toggle"
+            role="group"
+            aria-label={t(prefs.lang, 'prayerSchoolLabel')}
+          >
+            <button
+              type="button"
+              className="segment-btn"
+              aria-pressed={prayerPrefs.school === 1}
+              onClick={() => handleSchoolChange(1)}
+            >
+              {t(prefs.lang, 'prayerSchoolHanafi')}
+            </button>
+            <button
+              type="button"
+              className="segment-btn"
+              aria-pressed={prayerPrefs.school === 0}
+              onClick={() => handleSchoolChange(0)}
+            >
+              {t(prefs.lang, 'prayerSchoolShafi')}
+            </button>
+          </div>
+
+          <span className="prayer-method-note">
+            {t(prefs.lang, 'prayerMethodNote')}
+          </span>
+        </div>
+
+        {prayerLoading && (
+          <p className="prayer-status-message" role="status">
+            {t(prefs.lang, 'prayerLoading')}
+          </p>
+        )}
+
+        {!prayerLoading && prayerError && (
+          <div className="prayer-error-box" role="alert">
+            <p>{t(prefs.lang, 'prayerLoadError')}</p>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setPrayerRetryTick((tick) => tick + 1)}
+            >
+              {t(prefs.lang, 'quranRetry')}
+            </button>
+          </div>
+        )}
+
+        {!prayerLoading && !prayerError && schedule && nextPrayer && (
+          <>
+            <div className="prayer-next-banner">
+              <div className="prayer-next-main">
+                <span className="prayer-next-label">
+                  {t(prefs.lang, 'prayerNextLabel')}
+                </span>
+                <strong className="prayer-next-name">
+                  {t(prefs.lang, SALAT_LABEL_KEYS[nextPrayer.prayer])}
+                  {nextPrayer.isTomorrow
+                    ? ` (${t(prefs.lang, 'prayerTomorrowLabel')})`
+                    : ''}
+                </strong>
+              </div>
+              <div className="prayer-next-timing">
+                <span className="prayer-next-clock">
+                  {formatPrayerTime12h(nextPrayer.time24, prefs.lang)}
+                </span>
+                <span className="prayer-next-countdown">
+                  {t(prefs.lang, 'prayerInLabel')}{' '}
+                  {formatCountdown(nextPrayer.minutesRemaining, prefs.lang)}
+                </span>
+              </div>
+            </div>
+
+            <ul className="prayer-times-grid">
+              {PRAYER_SLOTS.map((slot) => {
+                const isNext = slot.isFard && nextPrayer.prayer === slot.key;
+                const time24 = schedule.timings[slot.key];
+                return (
+                  <li
+                    key={slot.key}
+                    className={
+                      isNext
+                        ? 'prayer-time-tile prayer-time-tile-next'
+                        : 'prayer-time-tile'
+                    }
+                    data-next={isNext ? 'true' : undefined}
+                  >
+                    <span className="prayer-time-name">
+                      {t(prefs.lang, slot.labelKey)}
+                    </span>
+                    <span className="prayer-time-value">
+                      {formatPrayerTime12h(time24, prefs.lang)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </section>
+
       <section className="today-card" aria-labelledby="today-salat-heading">
         <div className="today-card-header">
           <h2 id="today-salat-heading" className="today-card-title">

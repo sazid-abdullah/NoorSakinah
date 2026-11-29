@@ -6,11 +6,70 @@ import {
   closeOfflineDb,
   saveVerifiedPack,
 } from '../services/offlineDb';
+import { PRAYER_PREFS_STORAGE_KEY } from '../services/prayerTimesApi';
 import { BOOKMARKS_STORAGE_KEY, BookmarksProvider } from '../store/bookmarks';
-import { PreferencesProvider } from '../store/preferences';
+import { PREFS_STORAGE_KEY, PreferencesProvider } from '../store/preferences';
 import { WorshipTrackerProvider } from '../store/worshipTracker';
 import { StudyView } from '../views/StudyView';
 import { TodayView } from '../views/TodayView';
+
+function createPrayerPayload(overrides?: {
+  gregorianDate?: string;
+  fajr?: string;
+  sunrise?: string;
+  dhuhr?: string;
+  asr?: string;
+  maghrib?: string;
+  isha?: string;
+  hijriDay?: string;
+  hijriMonthEn?: string;
+  hijriYear?: string;
+}) {
+  return {
+    code: 200,
+    status: 'OK',
+    data: [
+      {
+        timings: {
+          Fajr: overrides?.fajr ?? '04:47 (+06)',
+          Sunrise: overrides?.sunrise ?? '06:05 (+06)',
+          Dhuhr: overrides?.dhuhr ?? '11:51 (+06)',
+          Asr: overrides?.asr ?? '15:44 (+06)',
+          Maghrib: overrides?.maghrib ?? '17:37 (+06)',
+          Isha: overrides?.isha ?? '18:54 (+06)',
+        },
+        date: {
+          readable: '29 Nov 2026',
+          gregorian: {
+            date: overrides?.gregorianDate ?? '29-11-2026',
+          },
+          hijri: {
+            day: overrides?.hijriDay ?? '18',
+            month: {
+              en: overrides?.hijriMonthEn ?? 'Jumādā al-ākhirah',
+              ar: 'جُمادى الآخرة',
+            },
+            year: overrides?.hijriYear ?? '1448',
+          },
+        },
+        meta: {
+          timezone: 'Asia/Dhaka',
+        },
+      },
+    ],
+  };
+}
+
+function createMockPrayerFetch(
+  overrides?: Parameters<typeof createPrayerPayload>[0],
+) {
+  return vi.fn<typeof fetch>(async () => {
+    return new Response(JSON.stringify(createPrayerPayload(overrides)), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+}
 
 describe('TodayView', () => {
   beforeEach(async () => {
@@ -22,24 +81,33 @@ describe('TodayView', () => {
     closeOfflineDb();
   });
 
-  it('toggles all 5 prayers, updates 5 / 5 and streak, logs ayahs/minutes, and triggers Continue Reading CTA', () => {
+  it('toggles all 5 prayers, updates 5 / 5 and streak, logs ayahs/minutes, and triggers Continue Reading CTA', async () => {
     const onOpenSurah = vi.fn();
     const onOpenQuran = vi.fn();
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
+    const fetchMock = createMockPrayerFetch();
 
     render(
       <PreferencesProvider>
         <BookmarksProvider>
           <WorshipTrackerProvider>
-            <TodayView onOpenSurah={onOpenSurah} onOpenQuran={onOpenQuran} />
+            <TodayView
+              onOpenSurah={onOpenSurah}
+              onOpenQuran={onOpenQuran}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
           </WorshipTrackerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,
     );
 
+    expect(await screen.findByText('4:47 AM')).toBeTruthy();
     expect(screen.getByText('0 / 5')).toBeTruthy();
 
+    const salatGroup = screen.getByRole('group', { name: 'Daily Salat' });
     for (const name of ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha']) {
-      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(within(salatGroup).getByRole('button', { name }));
     }
 
     expect(screen.getByText('5 / 5')).toBeTruthy();
@@ -57,7 +125,7 @@ describe('TodayView', () => {
     expect(onOpenSurah).not.toHaveBeenCalled();
   });
 
-  it('calls onOpenSurah when lastRead exists in BookmarksProvider', () => {
+  it('calls onOpenSurah when lastRead exists in BookmarksProvider', async () => {
     window.localStorage.setItem(
       BOOKMARKS_STORAGE_KEY,
       JSON.stringify({
@@ -68,33 +136,48 @@ describe('TodayView', () => {
 
     const onOpenSurah = vi.fn();
     const onOpenQuran = vi.fn();
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
 
     render(
       <PreferencesProvider>
         <BookmarksProvider>
           <WorshipTrackerProvider>
-            <TodayView onOpenSurah={onOpenSurah} onOpenQuran={onOpenQuran} />
+            <TodayView
+              onOpenSurah={onOpenSurah}
+              onOpenQuran={onOpenQuran}
+              fetchImpl={createMockPrayerFetch()}
+              now={fixedNow}
+            />
           </WorshipTrackerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,
     );
 
+    expect(await screen.findByText('4:47 AM')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Al-Baqarah (2:255)' }));
     expect(onOpenSurah).toHaveBeenCalledWith(2);
     expect(onOpenQuran).not.toHaveBeenCalled();
   });
 
-  it('clamps <progress> aria-valuenow to dailyAyahGoal when ayahsRead exceeds goal', () => {
+  it('clamps <progress> aria-valuenow to dailyAyahGoal when ayahsRead exceeds goal', async () => {
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
+
     render(
       <PreferencesProvider>
         <BookmarksProvider>
           <WorshipTrackerProvider>
-            <TodayView onOpenSurah={vi.fn()} onOpenQuran={vi.fn()} />
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={createMockPrayerFetch()}
+              now={fixedNow}
+            />
           </WorshipTrackerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,
     );
 
+    expect(await screen.findByText('4:47 AM')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '+10 Ayahs' }));
     fireEvent.click(screen.getByRole('button', { name: '+5 Ayahs' }));
 
@@ -102,6 +185,228 @@ describe('TodayView', () => {
     const progress = screen.getByRole('progressbar') as HTMLProgressElement;
     expect(progress.getAttribute('aria-valuenow')).toBe('10');
     expect(progress.value).toBe(10);
+  });
+
+  it('renders Dhaka Hanafi 12h times, Sunrise, Hijri date, and Next Prayer countdown in EN and BN', async () => {
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
+    const fetchMock = createMockPrayerFetch();
+
+    const { unmount } = render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const prayerSection = screen.getByRole('region', { name: 'Prayer Times' });
+    expect(await within(prayerSection).findByText('18 Jumādā al-ākhirah 1448 AH')).toBeTruthy();
+    expect(within(prayerSection).getByText('4:47 AM')).toBeTruthy();
+    expect(within(prayerSection).getByText('Sunrise')).toBeTruthy();
+    expect(within(prayerSection).getByText('6:05 AM')).toBeTruthy();
+    expect(within(prayerSection).getByText('11:51 AM')).toBeTruthy();
+    expect(within(prayerSection).getByText('5:37 PM')).toBeTruthy();
+    expect(within(prayerSection).getByText('6:54 PM')).toBeTruthy();
+
+    const nextBanner = prayerSection.querySelector('.prayer-next-banner')!;
+    expect(within(nextBanner as HTMLElement).getByText('Next Prayer')).toBeTruthy();
+    expect(within(nextBanner as HTMLElement).getByText('Asr')).toBeTruthy();
+    expect(within(nextBanner as HTMLElement).getByText('3:44 PM')).toBeTruthy();
+    expect(within(nextBanner as HTMLElement).getByText('in 2h 44m')).toBeTruthy();
+
+    const highlightedTile = prayerSection.querySelector('[data-next="true"]')!;
+    expect(highlightedTile).toBeTruthy();
+    expect(within(highlightedTile as HTMLElement).getByText('Asr')).toBeTruthy();
+    expect(within(highlightedTile as HTMLElement).getByText('3:44 PM')).toBeTruthy();
+
+    unmount();
+
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const bnPrayerSection = screen.getByRole('region', { name: 'নামাজের সময়সূচি' });
+    expect(await within(bnPrayerSection).findByText('৪:৪৭ AM')).toBeTruthy();
+    expect(within(bnPrayerSection).getByText('সূর্যোদয়')).toBeTruthy();
+    expect(within(bnPrayerSection).getByText('৬:০৫ AM')).toBeTruthy();
+    expect(within(bnPrayerSection).getByText('বাকি ২ ঘণ্টা ৪৪ মি.')).toBeTruthy();
+  });
+
+  it('persists city and Asr school changes and fetches the updated AlAdhan URL', async () => {
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      const isShafi = url.includes('school=0');
+      return new Response(
+        JSON.stringify(
+          createPrayerPayload({
+            asr: isShafi ? '15:02 (+06)' : '15:44 (+06)',
+          }),
+        ),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    expect(await screen.findByText('4:47 AM')).toBeTruthy();
+    expect(requestedUrls[0]).toContain('city=Dhaka&country=Bangladesh&method=1&school=1');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'City' }), {
+      target: { value: 'sylhet' },
+    });
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.some((u) => u.includes('city=Sylhet&country=Bangladesh&method=1&school=1')),
+      ).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Standard (Shafi)' }));
+
+    expect((await screen.findAllByText('3:02 PM')).length).toBe(2);
+    expect(
+      requestedUrls.some((u) => u.includes('city=Sylhet&country=Bangladesh&method=1&school=0')),
+    ).toBe(true);
+
+    const saved = JSON.parse(
+      window.localStorage.getItem(PRAYER_PREFS_STORAGE_KEY) ?? '{}',
+    );
+    expect(saved).toEqual({
+      city: 'Sylhet',
+      country: 'Bangladesh',
+      method: 1,
+      school: 0,
+    });
+  });
+
+  it('shows Cached offline badge on remount with zero extra network requests', async () => {
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
+    const firstFetch = createMockPrayerFetch();
+
+    const { unmount } = render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={firstFetch}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    expect(await screen.findByText('4:47 AM')).toBeTruthy();
+    expect(screen.queryByText('Cached offline')).toBeNull();
+    expect(firstFetch).toHaveBeenCalledTimes(1);
+
+    unmount();
+
+    const offlineFetch = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error('Offline'));
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={offlineFetch}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    expect(await screen.findByText('Cached offline')).toBeTruthy();
+    expect(screen.getByText('4:47 AM')).toBeTruthy();
+    expect(offlineFetch).not.toHaveBeenCalled();
+  });
+
+  it('recovers via Retry on prayer fetch error while keeping Daily Salat usable', async () => {
+    const fixedNow = new Date(2026, 10, 29, 13, 0);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(createPrayerPayload()), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const alertBox = await screen.findByRole('alert');
+    expect(
+      within(alertBox).getByText('Could not load prayer times. Please try again.'),
+    ).toBeTruthy();
+
+    // Daily Salat remains interactive despite prayer fetch failure.
+    const salatGroup = screen.getByRole('group', { name: 'Daily Salat' });
+    fireEvent.click(within(salatGroup).getByRole('button', { name: 'Fajr' }));
+    expect(screen.getByText('1 / 5')).toBeTruthy();
+
+    fireEvent.click(within(alertBox).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('4:47 AM')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 
