@@ -6,6 +6,7 @@ import { AudioPlayerProvider, type AudioElementLike } from '../store/audioPlayer
 import {
   BOOKMARKS_STORAGE_KEY,
   BookmarksProvider,
+  buildHadithBookmarkKey,
   useBookmarks,
 } from '../store/bookmarks';
 import { PreferencesProvider, usePreferences } from '../store/preferences';
@@ -91,17 +92,26 @@ function createMockFetch() {
 function BookmarksHarness() {
   const {
     bookmarks,
+    hadithBookmarks,
     lastRead,
     isBookmarked,
+    isHadithBookmarked,
     toggleBookmark,
+    toggleHadithBookmark,
     setLastRead,
     clearBookmarks,
+    clearHadithBookmarks,
   } = useBookmarks();
+
+  const hadithKey = buildHadithBookmarkKey('bukhari', 1);
 
   return (
     <div>
       <span data-testid="bm-count">{bookmarks.length}</span>
       <span data-testid="bm-1-1">{String(isBookmarked('1:1'))}</span>
+      <span data-testid="hbm-count">{hadithBookmarks.length}</span>
+      <span data-testid="hbm-bukhari-1">{String(isHadithBookmarked(hadithKey))}</span>
+      <span data-testid="hbm-excerpt">{hadithBookmarks[0]?.excerpt ?? ''}</span>
       <span data-testid="last-read">
         {lastRead ? `${lastRead.surah}:${lastRead.ayah}` : 'none'}
       </span>
@@ -121,6 +131,20 @@ function BookmarksHarness() {
       <button
         type="button"
         onClick={() =>
+          toggleHadithBookmark({
+            hadithKey,
+            collectionId: 'bukhari',
+            sectionNumber: 1,
+            hadithNumber: 1,
+            excerpt: `  ${'A'.repeat(180)}  `,
+          })
+        }
+      >
+        Toggle Hadith
+      </button>
+      <button
+        type="button"
+        onClick={() =>
           setLastRead({ surah: 112, ayah: 2, surahName: 'Al-Ikhlas' })
         }
       >
@@ -128,6 +152,9 @@ function BookmarksHarness() {
       </button>
       <button type="button" onClick={clearBookmarks}>
         Clear
+      </button>
+      <button type="button" onClick={clearHadithBookmarks}>
+        Clear Hadith
       </button>
     </div>
   );
@@ -226,6 +253,86 @@ describe('BookmarksProvider', () => {
       'useBookmarks must be used within a BookmarksProvider',
     );
     spy.mockRestore();
+  });
+
+  it('toggles, caps excerpt, persists, clears, and sanitizes Hadith bookmarks', () => {
+    const { unmount } = render(
+      <BookmarksProvider>
+        <BookmarksHarness />
+      </BookmarksProvider>,
+    );
+
+    expect(screen.getByTestId('hbm-count').textContent).toBe('0');
+    expect(screen.getByTestId('hbm-bukhari-1').textContent).toBe('false');
+
+    fireEvent.click(screen.getByText('Toggle Hadith'));
+    expect(screen.getByTestId('hbm-count').textContent).toBe('1');
+    expect(screen.getByTestId('hbm-bukhari-1').textContent).toBe('true');
+    expect(screen.getByTestId('hbm-excerpt').textContent?.length).toBe(160);
+
+    unmount();
+
+    const remount = render(
+      <BookmarksProvider>
+        <BookmarksHarness />
+      </BookmarksProvider>,
+    );
+    expect(screen.getByTestId('hbm-count').textContent).toBe('1');
+    expect(screen.getByTestId('hbm-bukhari-1').textContent).toBe('true');
+
+    fireEvent.click(screen.getByText('Clear Hadith'));
+    expect(screen.getByTestId('hbm-count').textContent).toBe('0');
+    remount.unmount();
+
+    window.localStorage.setItem(
+      BOOKMARKS_STORAGE_KEY,
+      JSON.stringify({
+        bookmarks: [],
+        hadithBookmarks: [
+          {
+            hadithKey: 'muslim:1',
+            collectionId: 'muslim',
+            sectionNumber: 1,
+            hadithNumber: 1,
+            excerpt: 'Valid',
+            savedAt: 100,
+          },
+          {
+            hadithKey: 'muslim:1',
+            collectionId: 'muslim',
+            sectionNumber: 1,
+            hadithNumber: 1,
+            excerpt: 'Duplicate',
+            savedAt: 200,
+          },
+          {
+            hadithKey: 'bad:1',
+            collectionId: 'invalid',
+            sectionNumber: 1,
+            hadithNumber: 1,
+            excerpt: 'Bad collection',
+            savedAt: 300,
+          },
+          {
+            hadithKey: 'bukhari:0',
+            collectionId: 'bukhari',
+            sectionNumber: -1,
+            hadithNumber: 0,
+            excerpt: 'Bad numbers',
+            savedAt: 400,
+          },
+        ],
+        lastRead: null,
+      }),
+    );
+
+    render(
+      <BookmarksProvider>
+        <BookmarksHarness />
+      </BookmarksProvider>,
+    );
+    expect(screen.getByTestId('hbm-count').textContent).toBe('1');
+    expect(screen.getByTestId('hbm-excerpt').textContent).toBe('Valid');
   });
 });
 

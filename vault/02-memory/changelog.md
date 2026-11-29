@@ -74,3 +74,6 @@
 
 ## Step 8D — Prayer Times Card in TodayView, i18n & Styles (2026-11-29)
 - Integrated the offline-first AlAdhan Hanafi Prayer Times card into `src/views/TodayView.tsx` (wired via `fetchImpl` in `src/App.tsx`) with `en`/`bn` strings in `src/i18n/translations.ts` and mobile-safe token styles in `css/style.css`, verified in `src/tests/todayAndStudyView.test.tsx`.
+
+## Step 9A — Hadith Bookmarks Store Extension & Bangla Chapter Title Localizer (2026-11-29)
+- Extended `src/store/bookmarks.tsx` with `HadithBookmark` storage, validation, and deterministic `mergeReadingStates` sync, and added `localizeHadithSectionTitle` to `src/services/hadithRegistry.ts`, verified in `src/tests/authSync.test.tsx`, `src/tests/quranView.test.tsx`, and `src/tests/hadithApi.test.ts`.

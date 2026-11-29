@@ -90,6 +90,24 @@ describe('mergeReadingStates', () => {
         { verseKey: '1:1', surah: 1, ayah: 1, surahName: 'Al-Fatihah', savedAt: 1000 },
         { verseKey: '2:255', surah: 2, ayah: 255, surahName: 'Al-Baqarah', savedAt: 3000 },
       ],
+      hadithBookmarks: [
+        {
+          hadithKey: 'bukhari:1',
+          collectionId: 'bukhari',
+          sectionNumber: 1,
+          hadithNumber: 1,
+          excerpt: 'Old local excerpt',
+          savedAt: 1000,
+        },
+        {
+          hadithKey: 'muslim:5',
+          collectionId: 'muslim',
+          sectionNumber: 1,
+          hadithNumber: 5,
+          excerpt: 'Local Muslim hadith',
+          savedAt: 3500,
+        },
+      ],
       lastRead: { surah: 1, ayah: 2, surahName: 'Al-Fatihah', updatedAt: 1500 },
     };
 
@@ -99,6 +117,32 @@ describe('mergeReadingStates', () => {
         { verseKey: '112:1', surah: 112, ayah: 1, surahName: 'Al-Ikhlas', savedAt: 2000 },
         { verseKey: '999:1', surah: 999, ayah: 1, surahName: 'Invalid', savedAt: 9999 },
       ],
+      hadithBookmarks: [
+        {
+          hadithKey: 'bukhari:1',
+          collectionId: 'bukhari',
+          sectionNumber: 1,
+          hadithNumber: 1,
+          excerpt: 'Newer remote excerpt',
+          savedAt: 6000,
+        },
+        {
+          hadithKey: 'nawawi:2',
+          collectionId: 'nawawi',
+          sectionNumber: 1,
+          hadithNumber: 2,
+          excerpt: 'Nawawi hadith',
+          savedAt: 2500,
+        },
+        {
+          hadithKey: 'invalid:1',
+          collectionId: 'unknown',
+          sectionNumber: 1,
+          hadithNumber: 1,
+          excerpt: 'Invalid collection',
+          savedAt: 9999,
+        },
+      ],
       lastRead: { surah: 2, ayah: 10, surahName: 'Al-Baqarah', updatedAt: 4000 },
     } as unknown as ReadingState;
 
@@ -106,12 +150,37 @@ describe('mergeReadingStates', () => {
 
     expect(merged.bookmarks.map((b) => b.verseKey)).toEqual(['1:1', '2:255', '112:1']);
     expect(merged.bookmarks[0]?.savedAt).toBe(5000);
+    expect(merged.hadithBookmarks.map((b) => b.hadithKey)).toEqual([
+      'bukhari:1',
+      'muslim:5',
+      'nawawi:2',
+    ]);
+    expect(merged.hadithBookmarks[0]?.excerpt).toBe('Newer remote excerpt');
+    expect(merged.hadithBookmarks[0]?.savedAt).toBe(6000);
     expect(merged.lastRead).toEqual({
       surah: 2,
       ayah: 10,
       surahName: 'Al-Baqarah',
       updatedAt: 4000,
     });
+  });
+
+  it('tolerates legacy ReadingState payloads missing hadithBookmarks', () => {
+    const legacyLocal = {
+      bookmarks: [
+        { verseKey: '1:1', surah: 1, ayah: 1, surahName: 'Al-Fatihah', savedAt: 1000 },
+      ],
+      lastRead: null,
+    } as unknown as ReadingState;
+
+    const legacyRemote = {
+      bookmarks: [],
+      lastRead: null,
+    } as unknown as ReadingState;
+
+    const merged = mergeReadingStates(legacyLocal, legacyRemote);
+    expect(merged.hadithBookmarks).toEqual([]);
+    expect(merged.bookmarks).toHaveLength(1);
   });
 });
 
@@ -201,6 +270,7 @@ describe('AuthSyncProvider', () => {
         bookmarks: [
           { verseKey: '112:1', surah: 112, ayah: 1, surahName: 'Al-Ikhlas', savedAt: 5000 },
         ],
+        hadithBookmarks: [],
         lastRead: { surah: 112, ayah: 1, surahName: 'Al-Ikhlas', updatedAt: 5000 },
       },
       syncedAt: 5000,
@@ -309,6 +379,7 @@ describe('AuthSyncProvider', () => {
           bookmarks: [
             { verseKey: '114:1', surah: 114, ayah: 1, surahName: 'An-Nas', savedAt: 9999 },
           ],
+          hadithBookmarks: [],
           lastRead: null,
         },
       });

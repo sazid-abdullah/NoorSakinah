@@ -15,6 +15,7 @@ import {
   buildHadithSectionUrl,
   getHadithCollectionById,
   isValidHadithCollectionId,
+  localizeHadithSectionTitle,
 } from '../services/hadithRegistry';
 import { IntegrityError, sha256Hex } from '../services/integrity';
 import { clearAllPacks, closeOfflineDb, getPack, listPacks } from '../services/offlineDb';
@@ -73,6 +74,31 @@ describe('hadithRegistry URLs, slugs, and guards', () => {
     expect(() => assertValidHadithSectionNumber(Number.POSITIVE_INFINITY)).toThrow(
       RangeError,
     );
+  });
+
+  it('localizeHadithSectionTitle localizes standard chapters to Bangla and falls back cleanly', () => {
+    expect(localizeHadithSectionTitle('bukhari', 2, 'The Book of Faith', 'en')).toBe(
+      'The Book of Faith',
+    );
+    expect(localizeHadithSectionTitle('nawawi', 1, 'Forty Hadith', 'bn')).toBe(
+      'চল্লিশ হাদীস (নববী)',
+    );
+    expect(localizeHadithSectionTitle('muslim', 0, 'Introduction', 'bn')).toBe(
+      'ভূমিকা',
+    );
+    expect(localizeHadithSectionTitle('muslim', 1, 'The Book of Faith', 'bn')).toBe(
+      'ঈমান',
+    );
+    expect(
+      localizeHadithSectionTitle('abudawud', 1, 'Purification (Kitab Al-Taharah)', 'bn'),
+    ).toBe('পবিত্রতা');
+    expect(
+      localizeHadithSectionTitle('tirmidhi', 2, 'The Chapters on Prayer', 'bn'),
+    ).toBe('সালাত (নামাজ)');
+    expect(
+      localizeHadithSectionTitle('bukhari', 99, 'Unmapped Custom Chapter', 'bn'),
+    ).toBe('Unmapped Custom Chapter');
+    expect(localizeHadithSectionTitle('bukhari', 1, '   ', 'bn')).toBe('   ');
   });
 });
 
