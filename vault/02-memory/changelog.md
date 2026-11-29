@@ -62,3 +62,6 @@
 
 ## Step 7F — Light/Dark Contrast Overhaul, Deep Emerald Header & Today Copy (2026-11-29)
 - Overhauled `:root` (Alabaster & Deep Emerald) and `[data-theme="dark"]` (monotonic Midnight Emerald elevation) tokens in `css/style.css` with `--header-*`, `--primary-bg`, `--control-bg`, and `--border-strong` separation across buttons, controls, and bars, and replaced the placeholder `todayDescription` in `src/i18n/translations.ts`.
+
+## Step 8A — Offline-First Hadith Service Layer & `pack_meta` Store Optimization (2026-11-29)
+- Upgraded `src/services/offlineDb.ts` to `DB_VERSION = 2` with a synchronized `pack_meta` store and v1→v2 backfill so `listPacks()` skips payload blobs, and added `src/services/hadithRegistry.ts` and `src/services/hadithApi.ts` backed by `fawazahmed0/hadith-api@1`, verified in `src/tests/offlineStorage.test.ts` and `src/tests/hadithApi.test.ts`.

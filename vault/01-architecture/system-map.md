@@ -9,9 +9,11 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `public/` — Static assets (`logo.png`, `manifest.webmanifest`, `.gitkeep`).
 - `src/i18n/translations.ts` — Bilingual (`en` / `bn`) dictionary and `t(lang, key)` helper with English fallback.
 - `src/services/integrity.ts` — Web Crypto SHA-256 integrity verifier (`IntegrityError`, `normalizeSha256`, `sha256Hex`, `verifySha256`).
-- `src/services/offlineDb.ts` — Zero-runtime-dependency IndexedDB offline pack store (`noorsakinah_offline_v1`, store `packs`) enforcing SHA-256 verification and JSON parsing before persistence (`saveVerifiedPack`, `getPack`, `listPacks`, `deletePack`, `getTotalStoredBytes`, `clearAllPacks`, `closeOfflineDb`).
+- `src/services/offlineDb.ts` — Zero-runtime-dependency IndexedDB offline pack store (`noorsakinah_offline_v1`, `DB_VERSION = 2`, stores `packs` and `pack_meta`) enforcing SHA-256 verification and JSON parsing before persistence (`saveVerifiedPack`, `getPack`, `listPacks` reading exclusively from `pack_meta`, `deletePack`, `getTotalStoredBytes`, `clearAllPacks`, `closeOfflineDb`).
 - `src/services/contentRegistry.ts` — Language-keyed Content Pack Registry (`TRANSLATION_EDITIONS`, `TAFSIR_EDITIONS` for `bn`/`en`), locked API base URLs, `PACK_CHECKSUM_MANIFEST`, deterministic URL/packId builders, and `stripHtmlToSafeText` sanitizer.
 - `src/services/quranApi.ts` — Cache-first, SHA-256-verified Quran/Translation/Tafsir API client (`fetchSurahList` with `info.min.json` fallback, `fetchSurahVerses`, `fetchSurahTafsir`, `assertValidSurahNumber`) backed by `offlineDb.ts`.
+- `src/services/hadithRegistry.ts` — Verified `fawazahmed0/hadith-api@1` registry (`HADITH_API_CDN_BASE`, `HADITH_COLLECTIONS` for 7 collections with `en`/`bn`/`ar` slugs, `isValidHadithCollectionId`, `getHadithCollectionById`, and `info.json`/section URL & packId builders).
+- `src/services/hadithApi.ts` — Cache-first, SHA-256-verified Hadith section service (`fetchHadithSections` sharing one cached `info.json` pack, `fetchHadithSection` with `bn`→`en` fallback, Arabic merge, graceful Arabic failure, and HTML sanitization, `assertValidHadithSectionNumber`) backed by `offlineDb.ts`.
 - `src/services/audioRegistry.ts` — Curated EveryAyah reciter registry (`AUDIO_RECITERS`, `DEFAULT_RECITER_ID`, `getReciterById`, `isValidReciterId`) and zero-padded MP3 URL builder (`buildEveryAyahUrl`).
 - `src/services/nativeMediaSession.ts` — Unified `MediaSessionBridge` (`createMediaSessionBridge`) using `navigator.mediaSession` on web and lazy-loading `@capgo/capacitor-media-session` on Capacitor native WebViews.
 - `src/services/firebaseSync.ts` — Strictly optional Firebase Auth (Google Sign-In) & Firestore user-progress adapter (`isFirebaseConfigured`, `createFirebaseSyncAdapter`, `CloudSyncAdapter`) with safe no-op fallback when unconfigured.
@@ -30,9 +32,10 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `src/tests/setup.ts` — Vitest + `@testing-library/react` `cleanup()` setup.
 - `src/tests/app.test.tsx` — Component tests for 5-tab navigation, `#/quran/:surah` deep-linking/fallback (including trailing slash), language/theme toggles, Settings controls (including Reciter & Auto-Advance), and the Settings Cloud Sync panel across unconfigured, signed-out, and signed-in modes (`en`/`bn`).
 - `src/tests/audioPlayerBar.test.tsx` — Component tests for `AudioPlayerBar` playback controls, Next/Prev stepping, Stop dismissal, and Bangla localization.
-- `src/tests/offlineStorage.test.ts` — Unit tests for `integrity.ts` and `offlineDb.ts` using `fake-indexeddb/auto` against `jsdom`.
+- `src/tests/offlineStorage.test.ts` — Unit tests for `integrity.ts` and `offlineDb.ts` (including `pack_meta` synchronization and v1→v2 upgrade backfill) using `fake-indexeddb/auto` against `jsdom`.
 - `src/tests/preferences.test.tsx` — Unit/component tests for `i18n` fallback and `PreferencesProvider` persistence/sanitization.
 - `src/tests/quranApi.test.ts` — Unit tests for `contentRegistry.ts` and `quranApi.ts` with mocked `fetchImpl` and `fake-indexeddb/auto`.
+- `src/tests/hadithApi.test.ts` — Unit tests for `hadithRegistry.ts` and `hadithApi.ts` covering URL/guard helpers, shared `info.json` caching, EN/BN + Arabic merging, `bn`→`en` fallback, graceful Arabic failure, and `IntegrityError` guards.
 - `src/tests/quranView.test.tsx` — Component tests for `BookmarksProvider` and `QuranView`.
 - `src/tests/tafsirDrawer.test.tsx` — Component tests for `TafsirDrawer` loading, edition switching, missing-ayah fallback, error retry, and `Escape`/backdrop close.
 - `src/tests/audioPlayer.test.tsx` — Unit and component tests for `audioRegistry.ts` and `AudioPlayerProvider` (playback, auto-advance, `localStorage` persistence, error handling, and Media Session API).

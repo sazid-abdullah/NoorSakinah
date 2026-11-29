@@ -195,4 +195,152 @@ describe('IndexedDB offline content pack store', () => {
 
     await expect(listPacks()).resolves.toEqual([]);
   });
+
+  it('keeps pack_meta synchronized across saveVerifiedPack, deletePack, and clearAllPacks', async () => {
+    const first = await saveVerifiedPack({
+      id: 'sync-pack-1',
+      kind: 'hadith',
+      lang: 'en',
+      version: '1',
+      rawPayload: JSON.stringify({ text: 'Hadith 1' }),
+    });
+    const second = await saveVerifiedPack({
+      id: 'sync-pack-2',
+      kind: 'quran',
+      lang: 'ar',
+      version: '1',
+      rawPayload: JSON.stringify({ text: 'Ayah 1' }),
+    });
+
+    const readMetaStore = async () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const req = globalThis.indexedDB.open('noorsakinah_offline_v1', 2);
+        req.onsuccess = () => {
+          const db = req.result;
+          expect(db.objectStoreNames.contains('pack_meta')).toBe(true);
+          const tx = db.transaction('pack_meta', 'readonly');
+          const getAllReq = tx.objectStore('pack_meta').getAll();
+          getAllReq.onsuccess = () => {
+            const res = getAllReq.result;
+            db.close();
+            resolve(res);
+          };
+          getAllReq.onerror = () => {
+            db.close();
+            reject(getAllReq.error);
+          };
+        };
+        req.onerror = () => reject(req.error);
+      });
+
+    closeOfflineDb();
+    const metaAfterSave = await readMetaStore();
+    expect(metaAfterSave).toHaveLength(2);
+    expect(metaAfterSave).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, byteSize: first.byteSize }),
+        expect.objectContaining({ id: second.id, byteSize: second.byteSize }),
+      ]),
+    );
+    for (const entry of metaAfterSave as Array<Record<string, unknown>>) {
+      expect('data' in entry).toBe(false);
+    }
+
+    await deletePack('sync-pack-1');
+    closeOfflineDb();
+    const metaAfterDelete = (await readMetaStore()) as Array<Record<string, unknown>>;
+    expect(metaAfterDelete).toHaveLength(1);
+    expect(metaAfterDelete[0]?.id).toBe('sync-pack-2');
+
+    await clearAllPacks();
+    closeOfflineDb();
+    const metaAfterClear = await readMetaStore();
+    expect(metaAfterClear).toEqual([]);
+  });
+
+  it('upgrades an existing v1 IndexedDB database to v2 and backfills pack_meta summaries', async () => {
+    closeOfflineDb();
+    await new Promise<void>((resolve, reject) => {
+      const delReq = globalThis.indexedDB.deleteDatabase('noorsakinah_offline_v1');
+      delReq.onsuccess = () => resolve();
+      delReq.onerror = () => reject(delReq.error);
+      delReq.onblocked = () => reject(new Error('deleteDatabase blocked'));
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const openV1 = globalThis.indexedDB.open('noorsakinah_offline_v1', 1);
+      openV1.onupgradeneeded = () => {
+        const db = openV1.result;
+        if (!db.objectStoreNames.contains('packs')) {
+          db.createObjectStore('packs', { keyPath: 'id' });
+        }
+      };
+      openV1.onsuccess = () => {
+        const db = openV1.result;
+        const tx = db.transaction('packs', 'readwrite');
+        const store = tx.objectStore('packs');
+        store.put({
+          id: 'legacy-v1-pack-1',
+          kind: 'quran',
+          lang: 'ar',
+          version: '1',
+          sha256: 'a'.repeat(64),
+          byteSize: 120,
+          updatedAt: 1700000000000,
+          data: { verses: [1, 2, 3] },
+        });
+        store.put({
+          id: 'legacy-v1-pack-2',
+          kind: 'hadith',
+          lang: 'bn',
+          version: '1',
+          sha256: 'b'.repeat(64),
+          byteSize: 280,
+          updatedAt: 1700000001000,
+          data: { hadiths: ['a', 'b'] },
+        });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      };
+      openV1.onerror = () => reject(openV1.error);
+    });
+
+    const summaries = await listPacks();
+    expect(summaries).toHaveLength(2);
+    expect(summaries).toEqual(
+      expect.arrayContaining([
+        {
+          id: 'legacy-v1-pack-1',
+          kind: 'quran',
+          lang: 'ar',
+          version: '1',
+          sha256: 'a'.repeat(64),
+          byteSize: 120,
+          updatedAt: 1700000000000,
+        },
+        {
+          id: 'legacy-v1-pack-2',
+          kind: 'hadith',
+          lang: 'bn',
+          version: '1',
+          sha256: 'b'.repeat(64),
+          byteSize: 280,
+          updatedAt: 1700000001000,
+        },
+      ]),
+    );
+    for (const summary of summaries) {
+      expect('data' in summary).toBe(false);
+    }
+
+    await expect(getTotalStoredBytes()).resolves.toBe(400);
+    const loaded = await getPack<{ verses: number[] }>('legacy-v1-pack-1');
+    expect(loaded?.data).toEqual({ verses: [1, 2, 3] });
+  });
 });

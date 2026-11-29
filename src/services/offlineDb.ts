@@ -1,8 +1,9 @@
 import { sha256Hex, verifySha256 } from './integrity';
 
 const DB_NAME = 'noorsakinah_offline_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'packs';
+const META_STORE_NAME = 'pack_meta';
 
 export type PackKind = 'quran' | 'translation' | 'tafsir' | 'hadith' | 'prayer';
 
@@ -29,6 +30,18 @@ export interface SaveVerifiedPackInput<T> {
   parse?: (raw: string) => T;
 }
 
+function toPackSummary(record: OfflinePackRecord): OfflinePackSummary {
+  return {
+    id: record.id,
+    kind: record.kind,
+    lang: record.lang,
+    version: record.version,
+    sha256: record.sha256,
+    byteSize: record.byteSize,
+    updatedAt: record.updatedAt,
+  };
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 let cachedDb: IDBDatabase | null = null;
 
@@ -51,6 +64,23 @@ function openOfflineDb(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(META_STORE_NAME)) {
+        const metaStore = db.createObjectStore(META_STORE_NAME, { keyPath: 'id' });
+        const tx = request.transaction;
+        if (tx) {
+          const packsStore = tx.objectStore(STORE_NAME);
+          const cursorReq = packsStore.openCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (!cursor) {
+              return;
+            }
+            const record = cursor.value as OfflinePackRecord;
+            metaStore.put(toPackSummary(record));
+            cursor.continue();
+          };
+        }
       }
     };
 
@@ -94,12 +124,13 @@ export function closeOfflineDb(): void {
 
 function runReadRequest<T>(
   operation: (store: IDBObjectStore) => IDBRequest<T>,
+  storeName: string = STORE_NAME,
 ): Promise<T> {
   return openOfflineDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
+        const tx = db.transaction(storeName, 'readonly');
+        const store = tx.objectStore(storeName);
         const request = operation(store);
 
         request.onsuccess = () => resolve(request.result);
@@ -112,13 +143,14 @@ function runReadRequest<T>(
 }
 
 function runWriteTransaction(
-  operation: (store: IDBObjectStore) => void,
+  operation: (packsStore: IDBObjectStore, metaStore: IDBObjectStore) => void,
 ): Promise<void> {
   return openOfflineDb().then(
     (db) =>
       new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
+        const tx = db.transaction([STORE_NAME, META_STORE_NAME], 'readwrite');
+        const packsStore = tx.objectStore(STORE_NAME);
+        const metaStore = tx.objectStore(META_STORE_NAME);
 
         tx.oncomplete = () => resolve();
         tx.onerror = () =>
@@ -126,7 +158,7 @@ function runWriteTransaction(
         tx.onabort = () =>
           reject(tx.error ?? new Error('IndexedDB write transaction aborted.'));
 
-        operation(store);
+        operation(packsStore, metaStore);
       }),
   );
 }
@@ -164,9 +196,11 @@ export async function saveVerifiedPack<T = unknown>(
     updatedAt: Date.now(),
     data,
   };
+  const summary = toPackSummary(record);
 
-  await runWriteTransaction((store) => {
-    store.put(record);
+  await runWriteTransaction((packsStore, metaStore) => {
+    packsStore.put(record);
+    metaStore.put(summary);
   });
 
   return record;
@@ -191,18 +225,10 @@ export async function getPack<T = unknown>(
  * Lists metadata for all stored offline packs without loading their `data` payloads.
  */
 export async function listPacks(): Promise<OfflinePackSummary[]> {
-  const records = await runReadRequest<OfflinePackRecord[]>((store) =>
-    store.getAll(),
+  return runReadRequest<OfflinePackSummary[]>(
+    (store) => store.getAll(),
+    META_STORE_NAME,
   );
-  return records.map(({ id, kind, lang, version, sha256, byteSize, updatedAt }) => ({
-    id,
-    kind,
-    lang,
-    version,
-    sha256,
-    byteSize,
-    updatedAt,
-  }));
 }
 
 /**
@@ -212,8 +238,9 @@ export async function deletePack(id: string): Promise<void> {
   if (!id || id.trim().length === 0) {
     return;
   }
-  await runWriteTransaction((store) => {
-    store.delete(id);
+  await runWriteTransaction((packsStore, metaStore) => {
+    packsStore.delete(id);
+    metaStore.delete(id);
   });
 }
 
@@ -229,7 +256,8 @@ export async function getTotalStoredBytes(): Promise<number> {
  * Removes all stored offline packs from IndexedDB.
  */
 export async function clearAllPacks(): Promise<void> {
-  await runWriteTransaction((store) => {
-    store.clear();
+  await runWriteTransaction((packsStore, metaStore) => {
+    packsStore.clear();
+    metaStore.clear();
   });
 }
