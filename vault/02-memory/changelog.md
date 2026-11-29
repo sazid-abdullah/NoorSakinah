@@ -56,3 +56,6 @@
 
 ## Step 7E-1 — Concise Default Tafsir Editions & Surah Info API (2026-11-29)
 - Set `bn-tafsir-ahsanul-bayaan` and `en-al-jalalayn` as concise default Tafsir editions while preserving classical editions, added `buildSurahInfoUrl`/`buildSurahInfoPackId` (`src/services/contentRegistry.ts`), added cache-first `fetchSurahInfo()` with `bn`→`en` fallback and hardened `parseTafsirEntries()` (`src/services/quranApi.ts`), and updated tests in `src/tests/quranApi.test.ts` and `src/tests/tafsirDrawer.test.tsx`.
+
+## Step 7E-2 — Surah Tafsir Mode, Prev/Next Navigation & Grouped Fallback (2026-11-29)
+- Added bilingual Surah/navigation Tafsir keys (`src/i18n/translations.ts`), upgraded `TafsirDrawer` (`src/components/TafsirDrawer.tsx`, `css/style.css`) with Surah Overview + full-surah mode, cache-preserving Prev/Next Ayah navigation, `pre-line` paragraph rendering, and grouped-ayah fallback, and wired the `Surah Tafsir` toolbar button through `QuranView` and `App` with test coverage in `tafsirDrawer.test.tsx` and `quranView.test.tsx`.

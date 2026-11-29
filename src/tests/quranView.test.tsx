@@ -309,9 +309,12 @@ describe('QuranView', () => {
       ).toBe('true');
     });
 
-    // Open Tafsir callback
+    // Open Tafsir callback (Surah mode + per-ayah mode)
+    fireEvent.click(screen.getByRole('button', { name: 'Surah Tafsir' }));
+    expect(onOpenTafsir).toHaveBeenCalledWith(1, null, 'Al-Fatihah', 1);
+
     fireEvent.click(screen.getByRole('button', { name: 'Tafsir' }));
-    expect(onOpenTafsir).toHaveBeenCalledWith(1, 1, 'Al-Fatihah');
+    expect(onOpenTafsir).toHaveBeenCalledWith(1, 1, 'Al-Fatihah', 1);
 
     // Switch script to Uthmani -> re-fetches Uthmani text
     fireEvent.click(screen.getByText('Switch Uthmani'));

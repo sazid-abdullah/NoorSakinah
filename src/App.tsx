@@ -178,8 +178,15 @@ export function App({ fetchImpl }: AppProps = {}) {
     }
   }, []);
 
-  const handleOpenTafsir = useCallback((surah: number, ayah: number, surahName: string) => {
-    setTafsirTarget({ surah, ayah, surahName });
+  const handleOpenTafsir = useCallback(
+    (surah: number, ayah: number | null, surahName: string, totalAyahs?: number) => {
+      setTafsirTarget({ surah, ayah, surahName, totalAyahs });
+    },
+    [],
+  );
+
+  const handleChangeTafsirAyah = useCallback((ayah: number) => {
+    setTafsirTarget((prev) => (prev ? { ...prev, ayah } : prev));
   }, []);
 
   const handleCloseTafsir = useCallback(() => {
@@ -474,6 +481,7 @@ export function App({ fetchImpl }: AppProps = {}) {
       <TafsirDrawer
         target={tafsirTarget}
         onClose={handleCloseTafsir}
+        onChangeAyah={handleChangeTafsirAyah}
         fetchImpl={fetchImpl}
       />
     </div>

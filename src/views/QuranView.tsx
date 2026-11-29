@@ -13,7 +13,12 @@ import { usePreferences } from '../store/preferences';
 export interface QuranViewProps {
   selectedSurah?: number | null;
   onSelectSurah?: (surah: number | null) => void;
-  onOpenTafsir?: (surah: number, ayah: number, surahName: string) => void;
+  onOpenTafsir?: (
+    surah: number,
+    ayah: number | null,
+    surahName: string,
+    totalAyahs?: number,
+  ) => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -169,6 +174,20 @@ export function QuranView({
             )}
             <button
               type="button"
+              className="btn-secondary"
+              onClick={() =>
+                onOpenTafsir?.(
+                  activeSurah,
+                  null,
+                  activeSurahName,
+                  verses.length || activeMeta?.versesCount,
+                )
+              }
+            >
+              {t(prefs.lang, 'quranSurahTafsir')}
+            </button>
+            <button
+              type="button"
               className="btn-primary"
               disabled={versesLoading || versesError || verses.length === 0}
               onClick={() =>
@@ -285,7 +304,12 @@ export function QuranView({
                         type="button"
                         className="btn-ghost"
                         onClick={() =>
-                          onOpenTafsir?.(ayah.surah, ayah.ayah, activeSurahName)
+                          onOpenTafsir?.(
+                            ayah.surah,
+                            ayah.ayah,
+                            activeSurahName,
+                            verses.length,
+                          )
                         }
                       >
                         {t(prefs.lang, 'quranOpenTafsir')}
