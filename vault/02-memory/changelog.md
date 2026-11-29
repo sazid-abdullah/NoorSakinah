@@ -59,3 +59,6 @@
 
 ## Step 7E-2 — Surah Tafsir Mode, Prev/Next Navigation & Grouped Fallback (2026-11-29)
 - Added bilingual Surah/navigation Tafsir keys (`src/i18n/translations.ts`), upgraded `TafsirDrawer` (`src/components/TafsirDrawer.tsx`, `css/style.css`) with Surah Overview + full-surah mode, cache-preserving Prev/Next Ayah navigation, `pre-line` paragraph rendering, and grouped-ayah fallback, and wired the `Surah Tafsir` toolbar button through `QuranView` and `App` with test coverage in `tafsirDrawer.test.tsx` and `quranView.test.tsx`.
+
+## Step 7F — Light/Dark Contrast Overhaul, Deep Emerald Header & Today Copy (2026-11-29)
+- Overhauled `:root` (Alabaster & Deep Emerald) and `[data-theme="dark"]` (monotonic Midnight Emerald elevation) tokens in `css/style.css` with `--header-*`, `--primary-bg`, `--control-bg`, and `--border-strong` separation across buttons, controls, and bars, and replaced the placeholder `todayDescription` in `src/i18n/translations.ts`.

@@ -1,15 +1,28 @@
 :root {
-  --bg: #F2E9D8;
-  --card: #FFFDF8;
-  --surface: #EBF3EE;
-  --text: #0A3026;
-  --text-muted: #2F5B4E;
-  --gold: #B07918;
-  --gold-soft: rgba(176, 121, 24, 0.16);
+  --bg: #EDF2EF;
+  --card: #FFFFFF;
+  --surface: #F4F7F5;
+  --control-bg: #FFFFFF;
+  --text: #0A2E25;
+  --text-muted: #3A5A50;
+  --gold: #A66E10;
+  --gold-soft: rgba(166, 110, 16, 0.14);
   --teal: #0F766E;
-  --teal-soft: rgba(15, 118, 110, 0.15);
-  --border: rgba(10, 48, 38, 0.16);
-  --shadow: 0 10px 28px rgba(10, 48, 38, 0.08);
+  --teal-soft: rgba(15, 118, 110, 0.12);
+  --primary-bg: #0F766E;
+  --on-primary: #FFFFFF;
+  --border: rgba(10, 46, 37, 0.18);
+  --border-strong: rgba(10, 46, 37, 0.28);
+  --shadow: 0 8px 24px rgba(10, 46, 37, 0.08);
+  --header-bg: #0A332A;
+  --header-text: #F5F2EB;
+  --header-text-muted: #B9CFC6;
+  --header-border: rgba(226, 176, 74, 0.35);
+  --header-control-bg: rgba(255, 255, 255, 0.10);
+  --header-control-border: rgba(245, 242, 235, 0.24);
+  --header-nav-bg: rgba(0, 0, 0, 0.22);
+  --header-nav-active-bg: #134E41;
+  --header-nav-active-text: #F2C96B;
   --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-bn: "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
   --font-ar: "Amiri", "Traditional Arabic", serif;
@@ -17,17 +30,30 @@
 }
 
 [data-theme="dark"] {
-  --bg: #07251E;
-  --card: #0C342A;
-  --surface: #051C16;
-  --text: #F5EFE4;
-  --text-muted: #B8C7C0;
-  --gold: #E2B04A;
-  --gold-soft: rgba(226, 176, 74, 0.16);
-  --teal: #24A898;
-  --teal-soft: rgba(36, 168, 152, 0.16);
-  --border: rgba(245, 239, 228, 0.14);
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --bg: #051713;
+  --card: #0B2620;
+  --surface: #11352C;
+  --control-bg: #18473C;
+  --text: #F4EFE6;
+  --text-muted: #B6CBC3;
+  --gold: #E8BA55;
+  --gold-soft: rgba(232, 186, 85, 0.18);
+  --teal: #34C7B5;
+  --teal-soft: rgba(52, 199, 181, 0.18);
+  --primary-bg: #127E71;
+  --on-primary: #FFFFFF;
+  --border: rgba(226, 240, 234, 0.18);
+  --border-strong: rgba(226, 240, 234, 0.30);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --header-bg: #08231C;
+  --header-text: #F4EFE6;
+  --header-text-muted: #B6CBC3;
+  --header-border: rgba(232, 186, 85, 0.28);
+  --header-control-bg: #123B31;
+  --header-control-border: rgba(226, 240, 234, 0.22);
+  --header-nav-bg: #051713;
+  --header-nav-active-bg: #17493D;
+  --header-nav-active-text: #F2C96B;
 }
 
 *,
@@ -79,8 +105,9 @@ a:focus-visible {
   position: sticky;
   top: 0;
   z-index: 20;
-  background-color: var(--card);
-  border-bottom: 1.5px solid var(--gold-soft);
+  background-color: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 1.5px solid var(--header-border);
   backdrop-filter: blur(8px);
 }
 
@@ -106,7 +133,7 @@ a:focus-visible {
   height: 2.375rem;
   border-radius: 0.625rem;
   object-fit: cover;
-  border: 1px solid var(--border);
+  border: 1px solid var(--header-border);
   flex-shrink: 0;
 }
 
@@ -120,13 +147,13 @@ a:focus-visible {
   font-size: 1.125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: var(--text);
+  color: var(--header-text);
   line-height: 1.2;
 }
 
 .brand-tagline {
   font-size: 0.75rem;
-  color: var(--text-muted);
+  color: var(--header-text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -138,8 +165,8 @@ a:focus-visible {
   align-items: center;
   gap: 0.25rem;
   padding: 0.25rem;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
+  background-color: var(--header-nav-bg);
+  border: 1px solid var(--header-control-border);
   border-radius: 9999px;
 }
 
@@ -151,21 +178,21 @@ a:focus-visible {
   border: 1px solid transparent;
   border-radius: 9999px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--header-text-muted);
   font-size: 0.875rem;
   font-weight: 600;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .desktop-tab-btn:hover {
-  color: var(--text);
+  color: var(--header-text);
 }
 
 .desktop-tab-btn[aria-current="page"] {
-  background-color: var(--card);
-  color: var(--teal);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  border: 1px solid var(--gold-soft);
+  background-color: var(--header-nav-active-bg);
+  color: var(--header-nav-active-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--header-border);
 }
 
 /* Header Quick Actions */
@@ -184,16 +211,16 @@ a:focus-visible {
   height: 2.25rem;
   padding: 0 0.75rem;
   border-radius: 9999px;
-  border: 1px solid var(--border);
-  background-color: var(--surface);
-  color: var(--text);
+  border: 1px solid var(--header-control-border);
+  background-color: var(--header-control-bg);
+  color: var(--header-text);
   font-size: 0.8125rem;
   font-weight: 600;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .icon-btn:hover {
-  border-color: var(--gold);
+  border-color: var(--header-nav-active-text);
 }
 
 /* Main Content */
@@ -308,7 +335,7 @@ a:focus-visible {
 }
 
 .segment-btn[aria-pressed="true"] {
-  background-color: var(--card);
+  background-color: var(--control-bg);
   color: var(--teal);
   border-color: var(--gold);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
@@ -384,7 +411,7 @@ a:focus-visible {
   gap: 0.25rem;
   padding: 0.65rem 0.85rem;
   border-radius: 0.625rem;
-  background-color: var(--card);
+  background-color: var(--control-bg);
   border: 1px solid var(--border);
   font-size: 0.85rem;
   color: var(--text-muted);
@@ -422,7 +449,7 @@ a:focus-visible {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   background-color: var(--card);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-strong);
   padding: 0.375rem 0.25rem calc(0.375rem + env(safe-area-inset-bottom));
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06);
 }
@@ -489,19 +516,20 @@ a:focus-visible {
 }
 
 .btn-primary {
-  background-color: var(--teal);
-  color: var(--card);
-  border: 1px solid var(--teal);
+  background-color: var(--primary-bg);
+  color: var(--on-primary);
+  border: 1px solid var(--primary-bg);
 }
 
 .btn-primary:hover {
   border-color: var(--gold);
+  filter: brightness(1.06);
 }
 
 .btn-secondary {
-  background-color: var(--surface);
+  background-color: var(--control-bg);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
 }
 
 .btn-secondary:hover {
@@ -511,7 +539,7 @@ a:focus-visible {
 .btn-ghost {
   background-color: transparent;
   color: var(--text-muted);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   padding: 0.35rem 0.7rem;
   font-size: 0.8125rem;
 }
@@ -519,6 +547,7 @@ a:focus-visible {
 .btn-ghost:hover {
   color: var(--text);
   border-color: var(--gold);
+  background-color: var(--control-bg);
 }
 
 .btn-ghost[aria-pressed="true"] {
@@ -558,8 +587,8 @@ a:focus-visible {
   width: 100%;
   padding: 0.65rem 0.9rem;
   border-radius: 0.75rem;
-  border: 1px solid var(--border);
-  background-color: var(--surface);
+  border: 1px solid var(--border-strong);
+  background-color: var(--control-bg);
   color: var(--text);
   font: inherit;
   font-size: 0.9375rem;
@@ -573,7 +602,7 @@ a:focus-visible {
 .quran-search-input:focus {
   outline: none;
   border-color: var(--gold);
-  background-color: var(--card);
+  background-color: var(--control-bg);
 }
 
 .quran-status-message,
@@ -637,7 +666,7 @@ a:focus-visible {
 
 .surah-card-btn:hover {
   border-color: var(--gold);
-  background-color: var(--card);
+  background-color: var(--control-bg);
   box-shadow: var(--shadow);
   transform: translateY(-1px);
 }
@@ -880,8 +909,8 @@ a:focus-visible {
 .tafsir-edition-pill {
   padding: 0.35rem 0.75rem;
   border-radius: 9999px;
-  border: 1px solid var(--border);
-  background-color: var(--surface);
+  border: 1px solid var(--border-strong);
+  background-color: var(--control-bg);
   color: var(--text-muted);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -1030,7 +1059,7 @@ a:focus-visible {
   overflow-x: clip;
   background-color: var(--card);
   color: var(--text);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-strong);
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
   padding: 0.65rem 1rem;
 }
@@ -1166,8 +1195,8 @@ a:focus-visible {
 .salat-btn {
   padding: 0.65rem 0.5rem;
   border-radius: 0.75rem;
-  border: 1px solid var(--border);
-  background-color: var(--card);
+  border: 1px solid var(--border-strong);
+  background-color: var(--control-bg);
   color: var(--text);
   font-size: 0.875rem;
   font-weight: 600;
@@ -1180,9 +1209,9 @@ a:focus-visible {
 }
 
 .salat-btn[aria-pressed="true"] {
-  background-color: var(--teal);
-  color: var(--card);
-  border-color: var(--teal);
+  background-color: var(--primary-bg);
+  color: var(--on-primary);
+  border-color: var(--primary-bg);
 }
 
 .streak-row {
@@ -1194,7 +1223,7 @@ a:focus-visible {
 .streak-pill {
   padding: 0.65rem 0.85rem;
   border-radius: 0.75rem;
-  background-color: var(--card);
+  background-color: var(--control-bg);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -1224,13 +1253,13 @@ a:focus-visible {
   height: 0.65rem;
   border-radius: 9999px;
   border: 1px solid var(--border);
-  background-color: var(--card);
+  background-color: var(--control-bg);
   overflow: hidden;
   appearance: none;
 }
 
 .study-progress-bar::-webkit-progress-bar {
-  background-color: var(--card);
+  background-color: var(--control-bg);
   border-radius: 9999px;
 }
 
@@ -1293,7 +1322,7 @@ a:focus-visible {
   gap: 0.625rem;
   padding: 0.75rem 0.9rem;
   border-radius: 0.75rem;
-  background-color: var(--card);
+  background-color: var(--control-bg);
   border: 1px solid var(--border);
 }
 
