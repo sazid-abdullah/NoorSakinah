@@ -80,3 +80,6 @@
 
 ## Step 9B — Hadith Bookmarks UI, Bangla Chapter Localization & StudyView Integration (2026-11-29)
 - Wired per-hadith bookmarking and Bangla chapter-title localization/search into `src/views/HadithView.tsx`, added the **Saved Hadiths** section in `src/views/StudyView.tsx` linked via `src/App.tsx`, and added bilingual strings and styles in `src/i18n/translations.ts` & `css/style.css`, verified in `src/tests/hadithView.test.tsx` and `src/tests/todayAndStudyView.test.tsx`.
+
+## Step 9C — Device-Local BYOK Gemini AI Assistant Service (2026-11-29)
+- Added `src/services/aiAssistant.ts` (device-local `noorsakinah_ai_prefs_v1` preference helpers, key-free `buildGeminiGenerateUrl` with `x-goog-api-key` header auth, defensive `parseAiResponsePayload` validating Quran/Hadith citations and sanitizing HTML, and `askIslamicAssistant`), verified in `src/tests/aiAssistant.test.ts`.
