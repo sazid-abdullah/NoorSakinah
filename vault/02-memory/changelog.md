@@ -50,3 +50,6 @@
 
 ## Step 7C — Capacitor Android Packaging, Media Session Bridge & APK CI (2026-11-28)
 - Added Capacitor Android (`@capacitor/core`, `@capacitor/android`, `@capacitor/cli`, `@capgo/capacitor-media-session`), `capacitor.config.ts`, HTTPS-only `android/` hardening, `src/services/nativeMediaSession.ts` wired into `src/store/audioPlayer.tsx`, `src/tests/nativeMediaSession.test.ts`, and `.github/workflows/build-android.yml`.
+
+## Step 7D — Device Testing Fixes, Cream Light Polish & Android Branding (2026-11-29)
+- Added top-level JSON array Tafsir parsing (`src/services/quranApi.ts`) with paragraph-preserving HTML sanitization (`src/services/contentRegistry.ts`), fixed mobile Surah grid overflow and bottom audio-bar alignment while enriching Cream Light (`css/style.css`), generated branded Android icons/splash from `public/logo.png`, and aligned `.github/workflows/deploy-web.yml` to Node 22.

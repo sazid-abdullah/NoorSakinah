@@ -73,6 +73,11 @@ describe('contentRegistry & HTML sanitization', () => {
     expect(stripHtmlToSafeText(dirty)).toBe(
       'بِسْمِ اللَّهِ & বিসমিল্লাহ <Allah> "Merciful" \'One\' !',
     );
+    expect(
+      stripHtmlToSafeText(
+        '<p>Ibn Kathir <strong>explanation</strong><script>alert(1)</script></p>',
+      ),
+    ).toBe('Ibn Kathir explanation');
   });
 });
 
@@ -255,6 +260,41 @@ describe('quranApi cache-first verified service', () => {
     });
     expect(second.fromCache).toBe(true);
     expect(second.data).toEqual(first.data);
+  });
+
+  it('fetchSurahTafsir parses live top-level JSON array payloads and preserves paragraph breaks while stripping HTML', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse([
+        {
+          text: '<p>Line 1</p><script>alert(1)</script>\n\n\n  Line 2  <strong>note</strong>  ',
+          ayah: 1,
+          surah: 1,
+        },
+        {
+          text: 'Second ayah\n\nThird line',
+        },
+      ]),
+    );
+
+    const res = await fetchSurahTafsir(1, 'en-tafisr-ibn-kathir', {
+      fetchImpl: fetchMock,
+    });
+
+    expect(res.fromCache).toBe(false);
+    expect(res.data).toEqual([
+      {
+        surah: 1,
+        ayah: 1,
+        verseKey: '1:1',
+        text: 'Line 1\n\nLine 2 note',
+      },
+      {
+        surah: 1,
+        ayah: 2,
+        verseKey: '1:2',
+        text: 'Second ayah\n\nThird line',
+      },
+    ]);
   });
 
   it('enforces surah range guards, HTTP error guards, and SHA-256 IntegrityError without writing to IndexedDB', async () => {

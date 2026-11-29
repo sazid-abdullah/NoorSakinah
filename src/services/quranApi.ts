@@ -232,21 +232,44 @@ function parseTranslationVerses(raw: string): StoredTranslationVerse[] {
   });
 }
 
-function parseTafsirEntries(raw: string, surah: number): TafsirEntry[] {
-  const parsed = JSON.parse(raw) as {
-    ayahs?: Array<{ surah?: number; ayah?: number; text?: string }>;
-  };
+interface RawTafsirEntry {
+  surah?: number;
+  ayah?: number;
+  verse?: number;
+  text?: string;
+}
 
-  if (!Array.isArray(parsed?.ayahs) || parsed.ayahs.length === 0) {
+function parseTafsirEntries(raw: string, surah: number): TafsirEntry[] {
+  const parsed = JSON.parse(raw) as
+    | RawTafsirEntry[]
+    | {
+        ayahs?: RawTafsirEntry[];
+        tafsir?: RawTafsirEntry[];
+      };
+
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.ayahs)
+      ? parsed.ayahs
+      : Array.isArray(parsed?.tafsir)
+        ? parsed.tafsir
+        : null;
+
+  if (!rows || rows.length === 0) {
     throw new Error('Invalid tafsir payload: expected non-empty ayahs array.');
   }
 
-  return parsed.ayahs.map((entry, idx) => {
-    const ayah = Number(entry.ayah ?? idx + 1);
+  return rows.map((entry, idx) => {
+    const candidateAyah = Number(entry.ayah ?? entry.verse ?? idx + 1);
+    const ayah =
+      Number.isInteger(candidateAyah) && candidateAyah > 0 ? candidateAyah : idx + 1;
+    const candidateSurah = Number(entry.surah ?? surah);
+    const resolvedSurah =
+      Number.isInteger(candidateSurah) && candidateSurah > 0 ? candidateSurah : surah;
     return {
-      surah: Number(entry.surah ?? surah),
+      surah: resolvedSurah,
       ayah,
-      verseKey: `${surah}:${ayah}`,
+      verseKey: `${resolvedSurah}:${ayah}`,
       text: stripHtmlToSafeText(String(entry.text ?? '')),
     };
   });
