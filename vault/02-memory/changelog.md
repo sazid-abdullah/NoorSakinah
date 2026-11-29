@@ -68,3 +68,6 @@
 
 ## Step 8B — Hadith Browser & Reader UI, Deep-Linking & Styles (2026-11-29)
 - Built `src/views/HadithView.tsx` (7 collections, searchable chapters, bilingual/Arabic hadith reader with grades, references, `Cached offline` badge, and Prev/Next chapter navigation), wired `#/hadith[/:collection[/:section]]` in `src/App.tsx`, added EN/BN strings in `src/i18n/translations.ts` and mobile-safe token styles in `css/style.css`, verified in `src/tests/hadithView.test.tsx` and `src/tests/app.test.tsx`.
+
+## Step 8C — Offline-First AlAdhan Hanafi Prayer Times Service (2026-11-29)
+- Added `src/services/prayerTimesApi.ts` (8 Bangladesh presets defaulting to Dhaka/Karachi/Hanafi, preference storage helpers, monthly IndexedDB caching with `kind: 'prayer'`, 12h `en`/`bn` formatting, and next-prayer countdown calculation), verified in `src/tests/prayerTimesApi.test.ts`.
