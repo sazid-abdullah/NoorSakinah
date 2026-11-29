@@ -83,3 +83,6 @@
 
 ## Step 9C — Device-Local BYOK Gemini AI Assistant Service (2026-11-29)
 - Added `src/services/aiAssistant.ts` (device-local `noorsakinah_ai_prefs_v1` preference helpers, key-free `buildGeminiGenerateUrl` with `x-goog-api-key` header auth, defensive `parseAiResponsePayload` validating Quran/Hadith citations and sanitizing HTML, and `askIslamicAssistant`), verified in `src/tests/aiAssistant.test.ts`.
+
+## Step 9D — AI Study Assistant Drawer, BYOK Settings Panel & App Wiring (2026-11-29)
+- Built `src/components/AiAssistantDrawer.tsx` with clickable Quran/Hadith citation jump-links, wired header trigger and device-local BYOK Settings panel in `src/App.tsx` with EN/BN keys (`src/i18n/translations.ts`) and token styles (`css/style.css`), verified in `src/tests/aiAssistantDrawer.test.tsx`.

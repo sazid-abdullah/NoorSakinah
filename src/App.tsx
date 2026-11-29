@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
 import { t, type TranslationKey } from './i18n/translations';
+import {
+  AI_MODELS,
+  clearAiApiKey,
+  hasAiApiKey,
+  loadAiPrefs,
+  sanitizeAiPrefs,
+  saveAiPrefs,
+  type AiPrefs,
+} from './services/aiAssistant';
 import { AUDIO_RECITERS } from './services/audioRegistry';
 import {
   isValidHadithCollectionId,
@@ -201,6 +211,9 @@ export function App({ fetchImpl }: AppProps = {}) {
     parseRouteFromHash(window.location.hash),
   );
   const [tafsirTarget, setTafsirTarget] = useState<TafsirTarget | null>(null);
+  const [aiPrefs, setAiPrefs] = useState<AiPrefs>(() => loadAiPrefs());
+  const [aiOpen, setAiOpen] = useState<boolean>(false);
+  const [aiKeyInput, setAiKeyInput] = useState<string>('');
 
   const activeTab = route.tab;
   const selectedSurah = route.surah;
@@ -286,6 +299,7 @@ export function App({ fetchImpl }: AppProps = {}) {
 
   const handleOpenTafsir = useCallback(
     (surah: number, ayah: number | null, surahName: string, totalAyahs?: number) => {
+      setAiOpen(false);
       setTafsirTarget({ surah, ayah, surahName, totalAyahs });
     },
     [],
@@ -297,6 +311,37 @@ export function App({ fetchImpl }: AppProps = {}) {
 
   const handleCloseTafsir = useCallback(() => {
     setTafsirTarget(null);
+  }, []);
+
+  const handleToggleAiDrawer = useCallback(() => {
+    setAiOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setTafsirTarget(null);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSaveAiKey = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const trimmed = aiKeyInput.trim();
+      if (trimmed.length === 0) {
+        return;
+      }
+      const next = sanitizeAiPrefs({ ...aiPrefs, apiKey: trimmed });
+      setAiPrefs(next);
+      saveAiPrefs(next);
+      setAiKeyInput('');
+    },
+    [aiKeyInput, aiPrefs],
+  );
+
+  const handleClearAiKey = useCallback(() => {
+    clearAiApiKey();
+    setAiPrefs((prev) => ({ ...prev, apiKey: '' }));
+    setAiKeyInput('');
   }, []);
 
   const currentTabMeta = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
@@ -335,6 +380,15 @@ export function App({ fetchImpl }: AppProps = {}) {
           </nav>
 
           <div className="header-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t(prefs.lang, 'aiButtonAria')}
+              aria-expanded={aiOpen}
+              onClick={handleToggleAiDrawer}
+            >
+              {t(prefs.lang, 'aiButtonLabel')}
+            </button>
             <button
               type="button"
               className="icon-btn"
@@ -576,6 +630,73 @@ export function App({ fetchImpl }: AppProps = {}) {
                   </div>
                 )}
               </div>
+
+              <div className="sync-card">
+                <div className="sync-card-header">
+                  <span className="sync-card-title">{t(prefs.lang, 'aiSettingsTitle')}</span>
+                  {hasAiApiKey(aiPrefs) && (
+                    <span className="status-badge">
+                      <span className="status-dot" aria-hidden="true" />
+                      {t(prefs.lang, 'aiKeySavedBadge')}
+                    </span>
+                  )}
+                </div>
+                <p className="sync-card-text">{t(prefs.lang, 'aiSettingsNote')}</p>
+
+                <div className="settings-group">
+                  <span className="settings-label">{t(prefs.lang, 'aiModelLabel')}</span>
+                  <div className="segmented-control" role="group" aria-label={t(prefs.lang, 'aiModelLabel')}>
+                    {AI_MODELS.map((modelOption) => (
+                      <button
+                        key={modelOption.id}
+                        type="button"
+                        className="segment-btn"
+                        aria-pressed={aiPrefs.model === modelOption.id}
+                        onClick={() => {
+                          const next: AiPrefs = { ...aiPrefs, model: modelOption.id };
+                          setAiPrefs(next);
+                          saveAiPrefs(next);
+                        }}
+                      >
+                        {modelOption.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <form className="ai-key-form" onSubmit={handleSaveAiKey}>
+                  <label htmlFor="ai-api-key-input" className="settings-label">
+                    {t(prefs.lang, 'aiApiKeyLabel')}
+                  </label>
+                  <input
+                    id="ai-api-key-input"
+                    type="password"
+                    className="ai-key-input"
+                    autoComplete="off"
+                    value={aiKeyInput}
+                    placeholder={t(prefs.lang, 'aiApiKeyPlaceholder')}
+                    onChange={(event) => setAiKeyInput(event.target.value)}
+                  />
+                  <div className="sync-actions">
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={aiKeyInput.trim().length === 0}
+                    >
+                      {t(prefs.lang, 'aiSaveKey')}
+                    </button>
+                    {hasAiApiKey(aiPrefs) && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={handleClearAiKey}
+                      >
+                        {t(prefs.lang, 'aiClearKey')}
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
             </div>
           )}
         </section>
@@ -602,6 +723,25 @@ export function App({ fetchImpl }: AppProps = {}) {
         target={tafsirTarget}
         onClose={handleCloseTafsir}
         onChangeAyah={handleChangeTafsirAyah}
+        fetchImpl={fetchImpl}
+      />
+
+      <AiAssistantDrawer
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        onOpenSettings={() => {
+          setAiOpen(false);
+          navigateToTab('settings');
+        }}
+        onOpenSurah={(surah) => {
+          setAiOpen(false);
+          handleSelectSurah(surah);
+        }}
+        onOpenHadith={(col, sec) => {
+          setAiOpen(false);
+          handleSelectHadithSection(col, sec);
+        }}
+        aiPrefs={aiPrefs}
         fetchImpl={fetchImpl}
       />
     </div>
