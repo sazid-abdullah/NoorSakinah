@@ -86,3 +86,7 @@
 
 ## Step 9D — AI Study Assistant Drawer, BYOK Settings Panel & App Wiring (2026-11-29)
 - Built `src/components/AiAssistantDrawer.tsx` with clickable Quran/Hadith citation jump-links, wired header trigger and device-local BYOK Settings panel in `src/App.tsx` with EN/BN keys (`src/i18n/translations.ts`) and token styles (`css/style.css`), verified in `src/tests/aiAssistantDrawer.test.tsx`.
+
+
+## Step 10A — Offline-First Daily Content & Tasbih Service (2026-11-29)
+- Added `src/services/dailyContent.ts` (`DAILY_VERSES` + deterministic `getVerseOfTheDay`, curated `ADHKAR_ITEMS`/`getAdhkarByCategory`, `TASBIH_PRESETS`, daily-resetting `noorsakinah_tasbih_v1` storage helpers, and 6 pure Tasbih/Adhkar reducers), verified in `src/tests/dailyContent.test.ts`.
