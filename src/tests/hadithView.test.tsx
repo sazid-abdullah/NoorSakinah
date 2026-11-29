@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HADITH_COLLECTIONS } from '../services/hadithRegistry';
 import { clearAllPacks, closeOfflineDb } from '../services/offlineDb';
+import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
 import { HadithView, type HadithViewProps } from '../views/HadithView';
 
@@ -16,7 +17,9 @@ function jsonResponse(body: unknown, status = 200): Response {
 function renderHadithView(props: HadithViewProps = {}) {
   return render(
     <PreferencesProvider>
-      <HadithView {...props} />
+      <BookmarksProvider>
+        <HadithView {...props} />
+      </BookmarksProvider>
     </PreferencesProvider>,
   );
 }
@@ -382,6 +385,91 @@ describe('HadithView', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Recovered hadith narration.')).toBeTruthy();
+    });
+  });
+
+  it('toggles per-hadith Bookmark button and persists across remount', async () => {
+    const first = renderHadithView({
+      selectedCollection: 'bukhari',
+      selectedSection: 1,
+      fetchImpl: createHappyFetch(),
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The reward of deeds depends upon the intentions.'),
+      ).toBeTruthy();
+    });
+
+    const bookmarkButtons = screen.getAllByRole('button', {
+      name: 'Add hadith bookmark',
+    });
+    expect(bookmarkButtons[0]?.getAttribute('aria-pressed')).toBe('false');
+    expect(bookmarkButtons[0]?.textContent).toBe('Bookmark');
+
+    fireEvent.click(bookmarkButtons[0]!);
+
+    const bookmarkedBtn = screen.getByRole('button', {
+      name: 'Remove hadith bookmark',
+    });
+    expect(bookmarkedBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(bookmarkedBtn.textContent).toBe('Bookmarked');
+
+    first.unmount();
+
+    renderHadithView({
+      selectedCollection: 'bukhari',
+      selectedSection: 1,
+      fetchImpl: createHappyFetch(),
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The reward of deeds depends upon the intentions.'),
+      ).toBeTruthy();
+    });
+
+    const persistedBtn = screen.getByRole('button', {
+      name: 'Remove hadith bookmark',
+    });
+    expect(persistedBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(persistedBtn.textContent).toBe('Bookmarked');
+
+    fireEvent.click(persistedBtn);
+    expect(
+      screen.getAllByRole('button', { name: 'Add hadith bookmark' }),
+    ).toHaveLength(2);
+  });
+
+  it('localizes chapter titles in chapter list and reader header in bn and filters by Bangla query', async () => {
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+
+    renderHadithView({ fetchImpl: createHappyFetch() });
+
+    fireEvent.click(screen.getByRole('button', { name: /সহীহ বুখারী/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText('ওহীর সূচনা')).toBeTruthy();
+      expect(screen.getByText('ঈমান')).toBeTruthy();
+    });
+
+    const searchInput = screen.getByRole('searchbox', {
+      name: 'হাদিসের অধ্যায় অনুসন্ধান',
+    });
+    fireEvent.change(searchInput, { target: { value: 'ঈমান' } });
+    expect(screen.queryByText('ওহীর সূচনা')).toBeNull();
+    expect(screen.getByText('ঈমান')).toBeTruthy();
+
+    fireEvent.change(searchInput, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /ওহীর সূচনা/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'ওহীর সূচনা' }),
+      ).toBeTruthy();
     });
   });
 });

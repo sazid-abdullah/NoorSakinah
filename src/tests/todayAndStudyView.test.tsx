@@ -458,6 +458,56 @@ describe('StudyView', () => {
     ).toBeTruthy();
   });
 
+  it('renders Saved Hadiths, opens collection section via onOpenHadith, and removes hadith bookmark', () => {
+    window.localStorage.setItem(
+      BOOKMARKS_STORAGE_KEY,
+      JSON.stringify({
+        bookmarks: [],
+        hadithBookmarks: [
+          {
+            hadithKey: 'bukhari:1',
+            collectionId: 'bukhari',
+            sectionNumber: 1,
+            hadithNumber: 1,
+            excerpt: 'The reward of deeds depends upon the intentions.',
+            savedAt: 2000,
+          },
+        ],
+        lastRead: null,
+      }),
+    );
+
+    const onOpenHadith = vi.fn();
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <StudyView onOpenSurah={vi.fn()} onOpenHadith={onOpenHadith} />
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const savedHadithsSection = screen.getByRole('region', {
+      name: 'Saved Hadiths',
+    });
+    expect(within(savedHadithsSection).getByText('Sahih al-Bukhari')).toBeTruthy();
+    expect(within(savedHadithsSection).getByText('#1')).toBeTruthy();
+    expect(
+      within(savedHadithsSection).getByText(
+        'The reward of deeds depends upon the intentions.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(within(savedHadithsSection).getByRole('button', { name: 'Open' }));
+    expect(onOpenHadith).toHaveBeenCalledWith('bukhari', 1);
+
+    fireEvent.click(within(savedHadithsSection).getByRole('button', { name: 'Remove' }));
+    expect(
+      within(savedHadithsSection).getByText(
+        'No hadiths saved yet. Bookmark any hadith in the Hadith reader.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('displays verified IndexedDB packs with SHA-256 prefix, deletes a pack, and clears all packs', async () => {
     const p1 = await saveVerifiedPack({
       id: 'quran:surah:1:uthmani',

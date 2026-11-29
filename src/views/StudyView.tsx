@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '../i18n/translations';
 import {
+  getHadithCollectionById,
+  type HadithCollectionId,
+} from '../services/hadithRegistry';
+import {
   clearAllPacks,
   deletePack,
   listPacks,
@@ -11,6 +15,7 @@ import { usePreferences } from '../store/preferences';
 
 export interface StudyViewProps {
   onOpenSurah: (surah: number) => void;
+  onOpenHadith?: (collection: HadithCollectionId, section: number) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -23,9 +28,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function StudyView({ onOpenSurah }: StudyViewProps) {
+export function StudyView({ onOpenSurah, onOpenHadith }: StudyViewProps) {
   const { prefs } = usePreferences();
-  const { bookmarks, toggleBookmark } = useBookmarks();
+  const { bookmarks, hadithBookmarks, toggleBookmark, toggleHadithBookmark } =
+    useBookmarks();
 
   const [packs, setPacks] = useState<OfflinePackSummary[]>([]);
   const [totalBytes, setTotalBytes] = useState<number>(0);
@@ -127,6 +133,68 @@ export function StudyView({ onOpenSurah }: StudyViewProps) {
                 </div>
               </li>
             ))}
+          </ul>
+        )}
+      </section>
+
+      <section
+        className="study-card"
+        aria-labelledby="study-hadith-bookmarks-heading"
+      >
+        <div className="today-card-header">
+          <h2 id="study-hadith-bookmarks-heading" className="today-card-title">
+            {t(prefs.lang, 'studyHadithBookmarksHeading')}
+          </h2>
+          <span className="status-badge">{hadithBookmarks.length}</span>
+        </div>
+
+        {hadithBookmarks.length === 0 ? (
+          <p className="study-empty-message">
+            {t(prefs.lang, 'studyHadithBookmarksEmpty')}
+          </p>
+        ) : (
+          <ul className="bookmark-list">
+            {hadithBookmarks.map((b) => {
+              const collectionMeta = getHadithCollectionById(b.collectionId);
+              const collectionName =
+                prefs.lang === 'bn' ? collectionMeta.nameBn : collectionMeta.nameEn;
+
+              return (
+                <li key={b.hadithKey} className="bookmark-item">
+                  <div className="bookmark-item-info">
+                    <span className="bookmark-surah-name">{collectionName}</span>
+                    <span className="ayah-verse-key">#{b.hadithNumber}</span>
+                    {b.excerpt.trim().length > 0 && (
+                      <p className="bookmark-excerpt">{b.excerpt}</p>
+                    )}
+                  </div>
+                  <div className="bookmark-item-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => onOpenHadith?.(b.collectionId, b.sectionNumber)}
+                    >
+                      {t(prefs.lang, 'studyOpenHadith')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() =>
+                        toggleHadithBookmark({
+                          hadithKey: b.hadithKey,
+                          collectionId: b.collectionId,
+                          sectionNumber: b.sectionNumber,
+                          hadithNumber: b.hadithNumber,
+                          excerpt: b.excerpt,
+                        })
+                      }
+                    >
+                      {t(prefs.lang, 'studyRemoveBookmark')}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

@@ -397,7 +397,10 @@ export function App({ fetchImpl }: AppProps = {}) {
           )}
 
           {activeTab === 'study' && (
-            <StudyView onOpenSurah={handleSelectSurah} />
+            <StudyView
+              onOpenSurah={handleSelectSurah}
+              onOpenHadith={handleSelectHadithSection}
+            />
           )}
 
           {activeTab === 'settings' && (

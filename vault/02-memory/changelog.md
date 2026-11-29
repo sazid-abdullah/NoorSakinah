@@ -77,3 +77,6 @@
 
 ## Step 9A — Hadith Bookmarks Store Extension & Bangla Chapter Title Localizer (2026-11-29)
 - Extended `src/store/bookmarks.tsx` with `HadithBookmark` storage, validation, and deterministic `mergeReadingStates` sync, and added `localizeHadithSectionTitle` to `src/services/hadithRegistry.ts`, verified in `src/tests/authSync.test.tsx`, `src/tests/quranView.test.tsx`, and `src/tests/hadithApi.test.ts`.
+
+## Step 9B — Hadith Bookmarks UI, Bangla Chapter Localization & StudyView Integration (2026-11-29)
+- Wired per-hadith bookmarking and Bangla chapter-title localization/search into `src/views/HadithView.tsx`, added the **Saved Hadiths** section in `src/views/StudyView.tsx` linked via `src/App.tsx`, and added bilingual strings and styles in `src/i18n/translations.ts` & `css/style.css`, verified in `src/tests/hadithView.test.tsx` and `src/tests/todayAndStudyView.test.tsx`.

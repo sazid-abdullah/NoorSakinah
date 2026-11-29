@@ -1853,3 +1853,17 @@ a:focus-visible {
   font-weight: 700;
   color: var(--text);
 }
+
+.hadith-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.bookmark-excerpt {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  word-break: break-word;
+}

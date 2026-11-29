@@ -10,8 +10,10 @@ import {
 import {
   HADITH_COLLECTIONS,
   getHadithCollectionById,
+  localizeHadithSectionTitle,
   type HadithCollectionId,
 } from '../services/hadithRegistry';
+import { buildHadithBookmarkKey, useBookmarks } from '../store/bookmarks';
 import { usePreferences } from '../store/preferences';
 
 export interface HadithViewProps {
@@ -47,6 +49,7 @@ export function HadithView({
   fetchImpl,
 }: HadithViewProps) {
   const { prefs } = usePreferences();
+  const { isHadithBookmarked, toggleHadithBookmark } = useBookmarks();
 
   const isCollectionControlled = selectedCollection !== undefined;
   const isSectionControlled = selectedSection !== undefined;
@@ -183,15 +186,23 @@ export function HadithView({
 
   const filteredSections = useMemo(() => {
     const query = sectionSearchQuery.trim().toLowerCase();
-    if (!query) {
+    if (!query || activeCollection === null) {
       return sections;
     }
-    return sections.filter(
-      (sec) =>
+    return sections.filter((sec) => {
+      const localized = localizeHadithSectionTitle(
+        activeCollection,
+        sec.number,
+        sec.title,
+        prefs.lang,
+      );
+      return (
         String(sec.number).includes(query) ||
-        sec.title.toLowerCase().includes(query),
-    );
-  }, [sections, sectionSearchQuery]);
+        sec.title.toLowerCase().includes(query) ||
+        localized.toLowerCase().includes(query)
+      );
+    });
+  }, [sections, sectionSearchQuery, activeCollection, prefs.lang]);
 
   const filteredHadiths = useMemo(() => {
     const rows = sectionData?.hadiths ?? [];
@@ -213,9 +224,18 @@ export function HadithView({
       prefs.lang === 'bn' ? collectionMeta.nameBn : collectionMeta.nameEn;
     const activeSectionMeta =
       sections.find((sec) => sec.number === activeSection) ?? null;
+    const rawSectionTitle =
+      sectionData?.sectionTitle || activeSectionMeta?.title || '';
+    const localizedSectionTitle = rawSectionTitle
+      ? localizeHadithSectionTitle(
+          activeCollection,
+          activeSection,
+          rawSectionTitle,
+          prefs.lang,
+        )
+      : '';
     const sectionTitle =
-      sectionData?.sectionTitle ||
-      activeSectionMeta?.title ||
+      localizedSectionTitle ||
       `${t(prefs.lang, 'hadithSectionLabel')} ${activeSection}`;
 
     const currentSectionIndex = sections.findIndex(
@@ -324,6 +344,11 @@ export function HadithView({
           <ol className="hadith-list">
             {filteredHadiths.map((item, idx) => {
               const referenceText = formatReferenceText(item.reference, prefs.lang);
+              const hadithKey = buildHadithBookmarkKey(
+                activeCollection,
+                item.hadithNumber,
+              );
+              const bookmarked = isHadithBookmarked(hadithKey);
 
               return (
                 <li
@@ -334,11 +359,36 @@ export function HadithView({
                     <span className="hadith-number-badge">
                       {t(prefs.lang, 'hadithNumberLabel')} #{item.hadithNumber}
                     </span>
-                    {referenceText && (
-                      <span className="hadith-reference-meta">
-                        {t(prefs.lang, 'hadithReferenceLabel')}: {referenceText}
-                      </span>
-                    )}
+                    <div className="hadith-card-actions">
+                      {referenceText && (
+                        <span className="hadith-reference-meta">
+                          {t(prefs.lang, 'hadithReferenceLabel')}: {referenceText}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        aria-pressed={bookmarked}
+                        aria-label={
+                          bookmarked
+                            ? t(prefs.lang, 'hadithBookmarkRemoveAria')
+                            : t(prefs.lang, 'hadithBookmarkAddAria')
+                        }
+                        onClick={() =>
+                          toggleHadithBookmark({
+                            hadithKey,
+                            collectionId: activeCollection,
+                            sectionNumber: activeSection,
+                            hadithNumber: item.hadithNumber,
+                            excerpt: item.text || item.arabic,
+                          })
+                        }
+                      >
+                        {bookmarked
+                          ? t(prefs.lang, 'hadithBookmarkRemove')
+                          : t(prefs.lang, 'hadithBookmarkAdd')}
+                      </button>
+                    </div>
                   </div>
 
                   {item.arabic.trim().length > 0 && (
@@ -447,8 +497,17 @@ export function HadithView({
         {!sectionsLoading && !sectionsError && filteredSections.length > 0 && (
           <ul className="hadith-section-list">
             {filteredSections.map((sec) => {
+              const localizedTitle = sec.title
+                ? localizeHadithSectionTitle(
+                    activeCollection,
+                    sec.number,
+                    sec.title,
+                    prefs.lang,
+                  )
+                : '';
               const title =
-                sec.title || `${t(prefs.lang, 'hadithSectionLabel')} ${sec.number}`;
+                localizedTitle ||
+                `${t(prefs.lang, 'hadithSectionLabel')} ${sec.number}`;
               const hasRange =
                 sec.hadithFirst !== undefined && sec.hadithLast !== undefined;
 
