@@ -4,15 +4,20 @@ import {
   AI_PREFS_STORAGE_KEY,
   AiAssistantError,
   DEFAULT_AI_PREFS,
+  DEFAULT_TIERED_MODELS,
   GEMINI_API_BASE,
   askIslamicAssistant,
   buildGeminiGenerateUrl,
+  categorizeGeminiModels,
   clearAiApiKey,
+  discoverAvailableGeminiModels,
+  formatAiModelLabel,
   hasAiApiKey,
   loadAiPrefs,
   parseAiResponsePayload,
   sanitizeAiPrefs,
   saveAiPrefs,
+  type TieredAiModel,
 } from '../services/aiAssistant';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -32,66 +37,108 @@ describe('aiAssistant preferences and URL helpers', () => {
     vi.unstubAllGlobals();
   });
 
-  it('exposes Gemini constants and default model registry', () => {
+  it('exposes Gemini constants and default tiered model registry', () => {
     expect(GEMINI_API_BASE).toBe(
       'https://generativelanguage.googleapis.com/v1beta/models',
     );
     expect(AI_PREFS_STORAGE_KEY).toBe('noorsakinah_ai_prefs_v1');
+    expect(DEFAULT_TIERED_MODELS).toEqual([
+      { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { tier: 'medium', id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+      { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+    ]);
     expect(AI_MODELS).toEqual([
-      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
-      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+      { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
     ]);
     expect(DEFAULT_AI_PREFS).toEqual({
       apiKey: '',
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-2.5-flash',
     });
   });
 
-  it('sanitizes untrusted AI preferences defensively', () => {
+  it('sanitizes untrusted AI preferences and discoveredModels defensively', () => {
     expect(sanitizeAiPrefs(null)).toEqual(DEFAULT_AI_PREFS);
     expect(sanitizeAiPrefs('invalid')).toEqual(DEFAULT_AI_PREFS);
     expect(
       sanitizeAiPrefs({
         apiKey: '  AIza-test-key  ',
-        model: 'gemini-4-hydrogen',
+        model: 'gemini-2.5-pro',
+        discoveredModels: [
+          { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+          { tier: 'best', id: 'gemini-2.5-pro', label: '<b>Gemini 2.5 Pro</b>' },
+          { tier: 'best', id: 'gemini-duplicate-tier', label: 'Ignored' },
+          { tier: 'medium', id: 'gemini-2.5-pro', label: 'Duplicate ID' },
+          { tier: 'medium', id: 'bad model!', label: 'Invalid ID' },
+          { tier: 'medium', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+          { tier: 'unknown', id: 'gemini-1.5-flash', label: 'Invalid Tier' },
+        ],
       }),
     ).toEqual({
       apiKey: 'AIza-test-key',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-pro',
+      discoveredModels: [
+        { tier: 'best', id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+        { tier: 'medium', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+        { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+      ],
     });
     expect(
       sanitizeAiPrefs({
         apiKey: 12345,
-        model: 'unknown-model',
+        model: 'bad model!',
+        discoveredModels: [{ tier: 'best', id: 'bad id', label: 'No' }],
       }),
     ).toEqual(DEFAULT_AI_PREFS);
   });
 
-  it('saves, loads, checks, and clears only the API key in localStorage', () => {
+  it('saves, loads, checks, and clears API key + discoveredModels in localStorage', () => {
     expect(hasAiApiKey()).toBe(false);
-    expect(hasAiApiKey({ apiKey: '   ', model: 'gemini-3.5-flash-lite' })).toBe(
+    expect(hasAiApiKey({ apiKey: '   ', model: 'gemini-2.5-flash' })).toBe(
       false,
     );
     expect(
-      hasAiApiKey({ apiKey: ' AIza-inline ', model: 'gemini-3.5-flash-lite' }),
+      hasAiApiKey({ apiKey: ' AIza-inline ', model: 'gemini-2.5-flash' }),
     ).toBe(true);
+
+    const discoveredModels: TieredAiModel[] = [
+      { tier: 'best', id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+      { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+    ];
 
     saveAiPrefs({
       apiKey: '  AIza-device-secret  ',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-pro',
+      discoveredModels,
     });
     expect(loadAiPrefs()).toEqual({
       apiKey: 'AIza-device-secret',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-pro',
+      discoveredModels,
     });
     expect(hasAiApiKey()).toBe(true);
 
     clearAiApiKey();
     expect(loadAiPrefs()).toEqual({
       apiKey: '',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-pro',
     });
+    expect(loadAiPrefs().discoveredModels).toBeUndefined();
     expect(hasAiApiKey()).toBe(false);
+  });
+
+  it('formats AI model labels from discovered, default, or fallback IDs', () => {
+    const discovered: TieredAiModel[] = [
+      { tier: 'best', id: 'gemini-3-pro', label: 'Gemini 3 Pro Custom' },
+    ];
+    expect(formatAiModelLabel('gemini-3-pro', discovered)).toBe(
+      'Gemini 3 Pro Custom',
+    );
+    expect(formatAiModelLabel('gemini-2.5-flash')).toBe('Gemini 2.5 Flash');
+    expect(formatAiModelLabel('gemini-2.0-flash-exp')).toBe(
+      'Gemini 2.0 Flash Exp',
+    );
   });
 
   it('handles malformed JSON and throwing localStorage gracefully', () => {
@@ -444,7 +491,7 @@ describe('askIslamicAssistant', () => {
     };
     const sysText = parsedBody.systemInstruction.parts[0].text;
     expect(sysText).toContain('English (en)');
-    expect(result.model).toBe('gemini-3.5-flash-lite');
+    expect(result.model).toBe('gemini-2.5-flash');
     expect(result.citations).toHaveLength(1);
   });
 
@@ -544,6 +591,226 @@ describe('askIslamicAssistant', () => {
         lang: 'en',
         apiKey: 'AIza-key',
         fetchImpl: emptyCandidateFetch,
+      }),
+    ).rejects.toMatchObject({
+      name: 'AiAssistantError',
+      code: 'INVALID_RESPONSE',
+    });
+  });
+});
+
+describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
+  it('filters non-text/specialized models and categorizes 1, 2, and 5+ eligible models into distinct tiers', () => {
+    expect(categorizeGeminiModels(null)).toEqual([]);
+    expect(
+      categorizeGeminiModels([
+        {
+          name: 'models/embedding-001',
+          supportedGenerationMethods: ['embedContent'],
+        },
+        {
+          name: 'models/gemini-2.5-flash-preview-tts',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.0-flash-thinking-exp',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-vision-preview',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-live-2.5-flash-preview',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/imagen-3.0-generate-002',
+          supportedGenerationMethods: ['predict'],
+        },
+      ]),
+    ).toEqual([]);
+
+    // 1 eligible model -> [best]
+    expect(
+      categorizeGeminiModels([
+        {
+          name: 'models/gemini-2.5-flash-lite',
+          displayName: 'Gemini 2.5 Flash-Lite',
+          supportedGenerationMethods: ['generateContent'],
+        },
+      ]),
+    ).toEqual([
+      {
+        tier: 'best',
+        id: 'gemini-2.5-flash-lite',
+        label: 'Gemini 2.5 Flash-Lite',
+      },
+    ]);
+
+    // 2 eligible models -> [best, fast]
+    expect(
+      categorizeGeminiModels([
+        {
+          name: 'models/gemini-2.5-flash-lite',
+          displayName: 'Gemini 2.5 Flash-Lite',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-flash',
+          displayName: 'Gemini 2.5 Flash',
+          supportedGenerationMethods: ['generateContent'],
+        },
+      ]),
+    ).toEqual([
+      { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      {
+        tier: 'fast',
+        id: 'gemini-2.5-flash-lite',
+        label: 'Gemini 2.5 Flash-Lite',
+      },
+    ]);
+
+    // 5+ eligible models -> [best, medium, fast] preferring stable over preview/exp
+    expect(
+      categorizeGeminiModels([
+        {
+          name: 'models/gemini-embedding-001',
+          supportedGenerationMethods: ['embedContent'],
+        },
+        {
+          name: 'models/gemini-2.5-flash-preview-05-20',
+          displayName: 'Gemini 2.5 Flash Preview',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-pro',
+          displayName: 'Gemini 2.5 Pro',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-flash',
+          displayName: 'Gemini 2.5 Flash',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.0-flash',
+          displayName: 'Gemini 2.0 Flash',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-flash-lite',
+          displayName: 'Gemini 2.5 Flash-Lite',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-1.5-flash-8b',
+          displayName: 'Gemini 1.5 Flash-8B',
+          supportedGenerationMethods: ['generateContent'],
+        },
+      ]),
+    ).toEqual([
+      { tier: 'best', id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+      { tier: 'medium', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      {
+        tier: 'fast',
+        id: 'gemini-2.5-flash-lite',
+        label: 'Gemini 2.5 Flash-Lite',
+      },
+    ]);
+  });
+
+  it('discovers models via GET /v1beta/models with x-goog-api-key header and never embeds key in URL', async () => {
+    const fetchSpy = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        models: [
+          {
+            name: 'models/gemini-2.5-flash',
+            displayName: 'Gemini 2.5 Flash',
+            supportedGenerationMethods: ['generateContent'],
+          },
+          {
+            name: 'models/gemini-2.0-flash',
+            displayName: 'Gemini 2.0 Flash',
+            supportedGenerationMethods: ['generateContent'],
+          },
+          {
+            name: 'models/gemini-2.5-flash-lite',
+            displayName: 'Gemini 2.5 Flash-Lite',
+            supportedGenerationMethods: ['generateContent'],
+          },
+          {
+            name: 'models/gemini-2.5-flash-tts',
+            displayName: 'Gemini 2.5 Flash TTS',
+            supportedGenerationMethods: ['generateContent'],
+          },
+        ],
+      }),
+    );
+
+    const models = await discoverAvailableGeminiModels('  AIza-discover-secret  ', {
+      fetchImpl: fetchSpy,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [requestUrl, requestInit] = fetchSpy.mock.calls[0];
+    expect(String(requestUrl)).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models',
+    );
+    expect(String(requestUrl)).not.toContain('key=');
+    expect(String(requestUrl)).not.toContain('AIza-discover-secret');
+    expect(requestInit?.method).toBe('GET');
+    expect(requestInit?.headers).toEqual({
+      'x-goog-api-key': 'AIza-discover-secret',
+    });
+    expect(models).toEqual([
+      { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { tier: 'medium', id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+      {
+        tier: 'fast',
+        id: 'gemini-2.5-flash-lite',
+        label: 'Gemini 2.5 Flash-Lite',
+      },
+    ]);
+  });
+
+  it('rejects missing key, HTTP errors, network errors, and empty model lists cleanly', async () => {
+    await expect(
+      discoverAvailableGeminiModels('   ', { fetchImpl: vi.fn<typeof fetch>() }),
+    ).rejects.toMatchObject({
+      name: 'AiAssistantError',
+      code: 'MISSING_KEY',
+    });
+
+    const httpErrFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        jsonResponse({ error: { message: 'API key invalid' } }, 403),
+      );
+    await expect(
+      discoverAvailableGeminiModels('AIza-bad', { fetchImpl: httpErrFetch }),
+    ).rejects.toMatchObject({
+      name: 'AiAssistantError',
+      code: 'HTTP_ERROR',
+      status: 403,
+    });
+
+    const networkErrFetch = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(
+      discoverAvailableGeminiModels('AIza-net', { fetchImpl: networkErrFetch }),
+    ).rejects.toMatchObject({
+      name: 'AiAssistantError',
+      code: 'NETWORK_ERROR',
+    });
+
+    const emptyModelsFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ models: [] }));
+    await expect(
+      discoverAvailableGeminiModels('AIza-empty', {
+        fetchImpl: emptyModelsFetch,
       }),
     ).rejects.toMatchObject({
       name: 'AiAssistantError',

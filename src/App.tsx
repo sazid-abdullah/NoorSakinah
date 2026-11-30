@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
 import { t, type TranslationKey } from './i18n/translations';
 import {
-  AI_MODELS,
+  DEFAULT_TIERED_MODELS,
   clearAiApiKey,
+  discoverAvailableGeminiModels,
   hasAiApiKey,
   loadAiPrefs,
   sanitizeAiPrefs,
   saveAiPrefs,
+  type AiModelTier,
   type AiPrefs,
 } from './services/aiAssistant';
 import { AUDIO_RECITERS } from './services/audioRegistry';
@@ -70,6 +72,12 @@ const SALAT_LABEL_KEYS: Record<SalatName, TranslationKey> = {
   asr: 'salatAsr',
   maghrib: 'salatMaghrib',
   isha: 'salatIsha',
+};
+
+const AI_TIER_LABEL_KEYS: Record<AiModelTier, TranslationKey> = {
+  best: 'aiTierBest',
+  medium: 'aiTierMedium',
+  fast: 'aiTierFast',
 };
 
 const NOTIF_LEAD_OPTIONS: readonly {
@@ -252,6 +260,9 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const [aiPrefs, setAiPrefs] = useState<AiPrefs>(() => loadAiPrefs());
   const [aiOpen, setAiOpen] = useState<boolean>(false);
   const [aiKeyInput, setAiKeyInput] = useState<string>('');
+  const [aiModelsLoading, setAiModelsLoading] = useState<boolean>(false);
+  const [aiModelsNotice, setAiModelsNotice] = useState<string | null>(null);
+  const aiDiscoverySeqRef = useRef<number>(0);
   const [notifPrefs, setNotifPrefs] = useState<PrayerNotificationPrefs>(() =>
     loadPrayerNotifPrefs(),
   );
@@ -465,6 +476,41 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     });
   }, []);
 
+  const refreshAiModels = useCallback(
+    async (apiKey: string, basePrefs: AiPrefs) => {
+      const seq = ++aiDiscoverySeqRef.current;
+      setAiModelsLoading(true);
+      setAiModelsNotice(null);
+      try {
+        const discovered = await discoverAvailableGeminiModels(apiKey, {
+          fetchImpl,
+        });
+        if (aiDiscoverySeqRef.current !== seq) {
+          return;
+        }
+        const next = sanitizeAiPrefs({
+          ...basePrefs,
+          apiKey,
+          model: discovered[0]?.id ?? basePrefs.model,
+          discoveredModels: discovered,
+        });
+        setAiPrefs(next);
+        saveAiPrefs(next);
+        setAiModelsNotice(t(prefs.lang, 'aiModelsDetectedNote'));
+      } catch {
+        if (aiDiscoverySeqRef.current !== seq) {
+          return;
+        }
+        setAiModelsNotice(t(prefs.lang, 'aiModelsDetectError'));
+      } finally {
+        if (aiDiscoverySeqRef.current === seq) {
+          setAiModelsLoading(false);
+        }
+      }
+    },
+    [fetchImpl, prefs.lang],
+  );
+
   const handleSaveAiKey = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -476,14 +522,18 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       setAiPrefs(next);
       saveAiPrefs(next);
       setAiKeyInput('');
+      void refreshAiModels(trimmed, next);
     },
-    [aiKeyInput, aiPrefs],
+    [aiKeyInput, aiPrefs, refreshAiModels],
   );
 
   const handleClearAiKey = useCallback(() => {
+    aiDiscoverySeqRef.current += 1;
     clearAiApiKey();
-    setAiPrefs((prev) => ({ ...prev, apiKey: '' }));
+    setAiPrefs((prev) => ({ apiKey: '', model: prev.model }));
     setAiKeyInput('');
+    setAiModelsLoading(false);
+    setAiModelsNotice(null);
   }, []);
 
   const handlePrayerPrefsChange = useCallback(() => {
@@ -977,12 +1027,15 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
                 <div className="settings-group">
                   <span className="settings-label">{t(prefs.lang, 'aiModelLabel')}</span>
-                  <div className="segmented-control" role="group" aria-label={t(prefs.lang, 'aiModelLabel')}>
-                    {AI_MODELS.map((modelOption) => (
+                  <div className="ai-tier-grid" role="group" aria-label={t(prefs.lang, 'aiModelLabel')}>
+                    {(aiPrefs.discoveredModels?.length
+                      ? aiPrefs.discoveredModels
+                      : DEFAULT_TIERED_MODELS
+                    ).map((modelOption) => (
                       <button
                         key={modelOption.id}
                         type="button"
-                        className="segment-btn"
+                        className="segment-btn ai-tier-btn"
                         aria-pressed={aiPrefs.model === modelOption.id}
                         onClick={() => {
                           const next: AiPrefs = { ...aiPrefs, model: modelOption.id };
@@ -990,10 +1043,23 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                           saveAiPrefs(next);
                         }}
                       >
-                        {modelOption.label}
+                        <span className="ai-tier-badge">
+                          {t(prefs.lang, AI_TIER_LABEL_KEYS[modelOption.tier])}
+                        </span>
+                        <span className="ai-tier-model">{modelOption.label}</span>
                       </button>
                     ))}
                   </div>
+                  {aiModelsLoading && (
+                    <p className="notif-summary-text" role="status">
+                      {t(prefs.lang, 'aiDetectingModels')}
+                    </p>
+                  )}
+                  {!aiModelsLoading && aiModelsNotice !== null && (
+                    <p className="notif-summary-text" aria-live="polite">
+                      {aiModelsNotice}
+                    </p>
+                  )}
                 </div>
 
                 <form className="ai-key-form" onSubmit={handleSaveAiKey}>
@@ -1018,13 +1084,23 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                       {t(prefs.lang, 'aiSaveKey')}
                     </button>
                     {hasAiApiKey(aiPrefs) && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={handleClearAiKey}
-                      >
-                        {t(prefs.lang, 'aiClearKey')}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={aiModelsLoading}
+                          onClick={() => void refreshAiModels(aiPrefs.apiKey, aiPrefs)}
+                        >
+                          {t(prefs.lang, 'aiRefreshModelsCta')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={handleClearAiKey}
+                        >
+                          {t(prefs.lang, 'aiClearKey')}
+                        </button>
+                      </>
                     )}
                   </div>
                 </form>

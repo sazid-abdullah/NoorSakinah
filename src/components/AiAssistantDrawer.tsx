@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { t, type TranslationKey } from '../i18n/translations';
 import {
-  AI_MODELS,
   askIslamicAssistant,
+  formatAiModelLabel,
   hasAiApiKey,
   type AiAssistantResponse,
   type AiCitation,
@@ -158,8 +158,10 @@ export function AiAssistantDrawer({
   }
 
   const keyConfigured = hasAiApiKey(aiPrefs);
-  const activeModelLabel =
-    AI_MODELS.find((entry) => entry.id === aiPrefs.model)?.label ?? aiPrefs.model;
+  const activeModelLabel = formatAiModelLabel(
+    aiPrefs.model,
+    aiPrefs.discoveredModels,
+  );
 
   return (
     <div

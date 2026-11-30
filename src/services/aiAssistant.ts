@@ -11,21 +11,39 @@ export const AI_PREFS_STORAGE_KEY = 'noorsakinah_ai_prefs_v1';
 
 const MAX_QUESTION_LENGTH = 1000;
 
-export type AiModelId = 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen';
+export type AiModelId = string;
 
-export const AI_MODELS: readonly { id: AiModelId; label: string }[] = [
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+export type AiModelTier = 'best' | 'medium' | 'fast';
+
+export interface TieredAiModel {
+  tier: AiModelTier;
+  id: AiModelId;
+  label: string;
+}
+
+const AI_MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,80}$/i;
+const AI_TIER_ORDER: readonly AiModelTier[] = ['best', 'medium', 'fast'];
+const NON_TEXT_MODEL_RE =
+  /embedding|imagen|veo|aqa|tts|audio|live|vision|robotics|computer-use|deep-research|thinking/i;
+
+export const DEFAULT_TIERED_MODELS: readonly TieredAiModel[] = [
+  { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { tier: 'medium', id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+  { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
 ] as const;
+
+export const AI_MODELS: readonly { id: AiModelId; label: string }[] =
+  DEFAULT_TIERED_MODELS.map(({ id, label }) => ({ id, label }));
 
 export interface AiPrefs {
   apiKey: string;
   model: AiModelId;
+  discoveredModels?: TieredAiModel[];
 }
 
 export const DEFAULT_AI_PREFS: AiPrefs = {
   apiKey: '',
-  model: 'gemini-3.5-flash-lite',
+  model: DEFAULT_TIERED_MODELS[0].id,
 };
 
 export interface QuranCitation {
@@ -88,10 +106,241 @@ export class AiAssistantError extends Error {
 }
 
 function isValidAiModelId(value: unknown): value is AiModelId {
-  return (
-    typeof value === 'string' &&
-    AI_MODELS.some((entry) => entry.id === value)
+  return typeof value === 'string' && AI_MODEL_ID_PATTERN.test(value);
+}
+
+function isValidAiModelTier(value: unknown): value is AiModelTier {
+  return value === 'best' || value === 'medium' || value === 'fast';
+}
+
+function sanitizeDiscoveredModels(raw: unknown): TieredAiModel[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+
+  const seenTiers = new Set<AiModelTier>();
+  const seenIds = new Set<string>();
+  const collected: TieredAiModel[] = [];
+
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const entry = item as Record<string, unknown>;
+    if (!isValidAiModelTier(entry.tier) || !isValidAiModelId(entry.id)) {
+      continue;
+    }
+    if (typeof entry.label !== 'string') {
+      continue;
+    }
+    const label = stripHtmlToSafeText(entry.label.trim());
+    if (label.length === 0) {
+      continue;
+    }
+    if (seenTiers.has(entry.tier) || seenIds.has(entry.id)) {
+      continue;
+    }
+    seenTiers.add(entry.tier);
+    seenIds.add(entry.id);
+    collected.push({
+      tier: entry.tier,
+      id: entry.id,
+      label,
+    });
+    if (collected.length >= 3) {
+      break;
+    }
+  }
+
+  if (collected.length === 0) {
+    return undefined;
+  }
+
+  return collected.sort(
+    (a, b) => AI_TIER_ORDER.indexOf(a.tier) - AI_TIER_ORDER.indexOf(b.tier),
   );
+}
+
+/**
+ * Formats a Gemini model identifier using discovered/default labels with a readable fallback.
+ */
+export function formatAiModelLabel(
+  modelId: string,
+  discoveredModels?: readonly TieredAiModel[],
+): string {
+  const fromDiscovered = discoveredModels?.find((entry) => entry.id === modelId);
+  if (fromDiscovered) {
+    return fromDiscovered.label;
+  }
+  const fromDefault = DEFAULT_TIERED_MODELS.find((entry) => entry.id === modelId);
+  if (fromDefault) {
+    return fromDefault.label;
+  }
+  if (typeof modelId !== 'string' || modelId.trim().length === 0) {
+    return DEFAULT_TIERED_MODELS[0].label;
+  }
+  const parts = modelId
+    .trim()
+    .split('-')
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) {
+    return modelId;
+  }
+  return parts
+    .map((part) => {
+      if (/^\d+(?:\.\d+)*$/.test(part)) {
+        return part;
+      }
+      if (part.toLowerCase() === 'exp') {
+        return 'Exp';
+      }
+      return part.charAt(0).toUpperCase() + part.slice(1);
+    })
+    .join(' ');
+}
+
+interface EligibleModelCandidate {
+  id: string;
+  label: string;
+  versionScore: number;
+  isPreviewOrExp: boolean;
+  isLite: boolean;
+  isFlash: boolean;
+  familyRank: number;
+}
+
+function buildEligibleCandidate(id: string, displayName?: unknown): EligibleModelCandidate {
+  const versionMatch = /^gemini-(\d+)(?:\.(\d+))?/i.exec(id);
+  const major = versionMatch ? Number(versionMatch[1]) : 0;
+  const minor = versionMatch?.[2] ? Number(versionMatch[2]) : 0;
+  const versionScore = major * 100 + minor;
+
+  const isPreviewOrExp = /(?:^|-)(?:preview|exp)(?:-|$)/i.test(id);
+  const isLite = /flash-lite|(?:^|-)lite(?:$|-)|(?:^|-)8b(?:$|-)/i.test(id);
+  const isFlash = !isLite && /flash/i.test(id);
+  const isPro = /(?:^|-)pro(?:$|-)/i.test(id);
+  const familyRank = isLite ? 0 : isPro ? 3 : isFlash ? 2 : 1;
+
+  const rawDisplay =
+    typeof displayName === 'string' ? stripHtmlToSafeText(displayName.trim()) : '';
+
+  return {
+    id,
+    label: rawDisplay.length > 0 ? rawDisplay : formatAiModelLabel(id),
+    versionScore,
+    isPreviewOrExp,
+    isLite,
+    isFlash,
+    familyRank,
+  };
+}
+
+function compareForBest(a: EligibleModelCandidate, b: EligibleModelCandidate): number {
+  if (a.isLite !== b.isLite) {
+    return Number(a.isLite) - Number(b.isLite);
+  }
+  if (a.isPreviewOrExp !== b.isPreviewOrExp) {
+    return Number(a.isPreviewOrExp) - Number(b.isPreviewOrExp);
+  }
+  if (b.versionScore !== a.versionScore) {
+    return b.versionScore - a.versionScore;
+  }
+  if (b.familyRank !== a.familyRank) {
+    return b.familyRank - a.familyRank;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+function compareForFast(a: EligibleModelCandidate, b: EligibleModelCandidate): number {
+  if (a.isLite !== b.isLite) {
+    return Number(b.isLite) - Number(a.isLite);
+  }
+  if (a.isLite && b.isLite) {
+    if (a.isPreviewOrExp !== b.isPreviewOrExp) {
+      return Number(a.isPreviewOrExp) - Number(b.isPreviewOrExp);
+    }
+    if (b.versionScore !== a.versionScore) {
+      return b.versionScore - a.versionScore;
+    }
+    return a.id.localeCompare(b.id);
+  }
+  if (a.isFlash !== b.isFlash) {
+    return Number(b.isFlash) - Number(a.isFlash);
+  }
+  if (a.isPreviewOrExp !== b.isPreviewOrExp) {
+    return Number(a.isPreviewOrExp) - Number(b.isPreviewOrExp);
+  }
+  if (a.versionScore !== b.versionScore) {
+    return a.versionScore - b.versionScore;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * Filters raw Gemini `/v1beta/models` entries to general text-generation models and groups them into up to 3 tiers (`best`, `medium`, `fast`).
+ */
+export function categorizeGeminiModels(rawModels: unknown): TieredAiModel[] {
+  if (!Array.isArray(rawModels)) {
+    return [];
+  }
+
+  const seenIds = new Set<string>();
+  const eligible: EligibleModelCandidate[] = [];
+
+  for (const item of rawModels) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const entry = item as {
+      name?: unknown;
+      displayName?: unknown;
+      supportedGenerationMethods?: unknown;
+    };
+    if (typeof entry.name !== 'string' || !entry.name.startsWith('models/gemini-')) {
+      continue;
+    }
+    const id = entry.name.slice('models/'.length);
+    if (!isValidAiModelId(id) || seenIds.has(id) || NON_TEXT_MODEL_RE.test(id)) {
+      continue;
+    }
+    if (
+      !Array.isArray(entry.supportedGenerationMethods) ||
+      !entry.supportedGenerationMethods.includes('generateContent')
+    ) {
+      continue;
+    }
+
+    seenIds.add(id);
+    eligible.push(buildEligibleCandidate(id, entry.displayName));
+  }
+
+  if (eligible.length === 0) {
+    return [];
+  }
+
+  const bestSorted = [...eligible].sort(compareForBest);
+  const best = bestSorted[0];
+  if (eligible.length === 1) {
+    return [{ tier: 'best', id: best.id, label: best.label }];
+  }
+
+  const afterBest = bestSorted.slice(1);
+  const fast = [...afterBest].sort(compareForFast)[0];
+  const afterBestAndFast = afterBest.filter((item) => item.id !== fast.id);
+
+  if (afterBestAndFast.length === 0) {
+    return [
+      { tier: 'best', id: best.id, label: best.label },
+      { tier: 'fast', id: fast.id, label: fast.label },
+    ];
+  }
+
+  const medium = [...afterBestAndFast].sort(compareForBest)[0];
+  return [
+    { tier: 'best', id: best.id, label: best.label },
+    { tier: 'medium', id: medium.id, label: medium.label },
+    { tier: 'fast', id: fast.id, label: fast.label },
+  ];
 }
 
 /**
@@ -110,11 +359,11 @@ export function sanitizeAiPrefs(raw: unknown): AiPrefs {
   const model: AiModelId = isValidAiModelId(candidate.model)
     ? candidate.model
     : DEFAULT_AI_PREFS.model;
+  const discoveredModels = sanitizeDiscoveredModels(candidate.discoveredModels);
 
-  return {
-    apiKey,
-    model,
-  };
+  return discoveredModels
+    ? { apiKey, model, discoveredModels }
+    : { apiKey, model };
 }
 
 /**
@@ -155,13 +404,13 @@ export function saveAiPrefs(prefs: AiPrefs): void {
 }
 
 /**
- * Clears the stored device-local Gemini API key while preserving the selected model preference.
+ * Clears the stored device-local Gemini API key and discovered models while preserving the selected model preference.
  */
 export function clearAiApiKey(): void {
   const current = loadAiPrefs();
   saveAiPrefs({
-    ...current,
     apiKey: '',
+    model: current.model,
   });
 }
 
@@ -535,4 +784,79 @@ export async function askIslamicAssistant(
 
   const rawCandidateText = extractCandidateText(payload);
   return parseAiResponsePayload(rawCandidateText, model);
+}
+
+/**
+ * Discovers available Gemini text-generation models for the provided BYOK API key via `GET /v1beta/models`.
+ */
+export async function discoverAvailableGeminiModels(
+  apiKey: string,
+  options?: { fetchImpl?: typeof fetch; signal?: AbortSignal },
+): Promise<TieredAiModel[]> {
+  const trimmedKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+  if (trimmedKey.length === 0) {
+    throw new AiAssistantError(
+      'MISSING_KEY',
+      'A device-local Gemini API key is required.',
+    );
+  }
+
+  const fetcher = options?.fetchImpl ?? globalThis.fetch;
+  if (typeof fetcher !== 'function') {
+    throw new AiAssistantError(
+      'NETWORK_ERROR',
+      'Fetch API is unavailable in this environment.',
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(GEMINI_API_BASE, {
+      method: 'GET',
+      headers: {
+        'x-goog-api-key': trimmedKey,
+      },
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
+  } catch (err) {
+    throw new AiAssistantError(
+      'NETWORK_ERROR',
+      err instanceof Error && err.message
+        ? err.message
+        : 'Network error while discovering Gemini models.',
+    );
+  }
+
+  if (!response.ok) {
+    const detail = await readHttpErrorDetail(response);
+    const message =
+      detail.length > 0
+        ? `Gemini API error (${response.status}): ${detail}`
+        : `Gemini API returned HTTP ${response.status}.`;
+    throw new AiAssistantError('HTTP_ERROR', message, response.status);
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new AiAssistantError(
+      'INVALID_RESPONSE',
+      'Gemini API returned a non-JSON response body.',
+    );
+  }
+
+  const rawModels =
+    typeof payload === 'object' && payload !== null
+      ? (payload as { models?: unknown }).models
+      : undefined;
+  const categorized = categorizeGeminiModels(rawModels);
+  if (categorized.length === 0) {
+    throw new AiAssistantError(
+      'INVALID_RESPONSE',
+      'No compatible Gemini text-generation models were returned for this API key.',
+    );
+  }
+
+  return categorized;
 }

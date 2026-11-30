@@ -109,3 +109,6 @@
 
 ## Step 13A — Prayer Reminders Enable Fix, TodayView Date Header & StudyView Pack Card Removal (2026-11-30)
 - Added `checkPermissions()` pre-check and `Capacitor.Plugins.LocalNotifications` fallback in `src/services/prayerNotifications.ts` plus `notifEnableFailed` error alert in `src/App.tsx`, polished `TodayView` header with localized weekday + Gregorian date alongside Hijri date (removing `Karachi (18°)`), and removed the Offline Content Packs UI from `src/views/StudyView.tsx` while keeping background IndexedDB caching active.
+
+## Step 13B — Automatic Gemini Model Discovery & 3-Tier BYOK Picker (2026-11-30)
+- Added `GET /v1beta/models` BYOK discovery (`discoverAvailableGeminiModels`), text-generation filtering & Best/Medium/Fast categorization (`categorizeGeminiModels`), and `formatAiModelLabel` in `src/services/aiAssistant.ts`, wired auto-discovery + Refresh Models + `.ai-tier-grid` picker in `src/App.tsx`, `AiAssistantDrawer.tsx`, `src/i18n/translations.ts`, and `css/style.css`, and updated `aiAssistant.test.ts` and `aiAssistantDrawer.test.tsx`.

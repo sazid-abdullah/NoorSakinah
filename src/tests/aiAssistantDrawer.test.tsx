@@ -35,7 +35,7 @@ function renderDrawer({
   onOpenSettings = vi.fn(),
   onOpenSurah = vi.fn(),
   onOpenHadith = vi.fn(),
-  aiPrefs = { apiKey: 'test-gemini-key', model: 'gemini-3.5-flash-lite' },
+  aiPrefs = { apiKey: 'test-gemini-key', model: 'gemini-2.5-flash' },
   fetchImpl,
 }: {
   open?: boolean;
@@ -78,7 +78,7 @@ describe('AiAssistantDrawer', () => {
   it('shows disclaimer, missing-key prompt, and Open Settings CTA when API key is missing', () => {
     const onOpenSettings = vi.fn();
     renderDrawer({
-      aiPrefs: { apiKey: '', model: 'gemini-3.5-flash-lite' },
+      aiPrefs: { apiKey: '', model: 'gemini-2.5-flash' },
       onOpenSettings,
     });
 
@@ -286,10 +286,44 @@ describe('AiAssistantDrawer', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('wires header Ask AI trigger and device-local BYOK Settings panel in App', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  it('wires header Ask AI trigger, discovers 3-tier models on key save, auto-selects Best, and switches to Fast', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.includes('generativelanguage.googleapis.com')) {
+      if (url === 'https://generativelanguage.googleapis.com/v1beta/models') {
+        expect(init?.method).toBe('GET');
+        return new Response(
+          JSON.stringify({
+            models: [
+              {
+                name: 'models/embedding-001',
+                supportedGenerationMethods: ['embedContent'],
+              },
+              {
+                name: 'models/gemini-2.5-pro',
+                displayName: 'Gemini 2.5 Pro',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-2.5-flash',
+                displayName: 'Gemini 2.5 Flash',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-2.0-flash-lite',
+                displayName: 'Gemini 2.0 Flash-Lite',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-2.5-flash-tts',
+                displayName: 'Gemini 2.5 Flash TTS',
+                supportedGenerationMethods: ['generateContent'],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('generativelanguage.googleapis.com') && url.includes(':generateContent')) {
         return new Response(
           JSON.stringify({
             candidates: [
@@ -383,25 +417,65 @@ describe('AiAssistantDrawer', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('AI Study Assistant (BYOK)')).toBeTruthy();
 
-    // Switch AI model and save BYOK Gemini key
-    const modelGroup = screen.getByRole('group', { name: 'AI Model' });
-    fireEvent.click(within(modelGroup).getByRole('button', { name: 'Gemini 4 Hydrogen' }));
-
+    // Save BYOK Gemini key -> triggers GET /v1beta/models and auto-selects Best
     const keyInput = screen.getByLabelText('Gemini API Key') as HTMLInputElement;
     expect(keyInput.type).toBe('password');
     fireEvent.change(keyInput, { target: { value: 'AIza-local-device-key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Key' }));
 
     expect(screen.getByText('Key saved')).toBeTruthy();
-    expect(JSON.parse(window.localStorage.getItem(AI_PREFS_STORAGE_KEY) ?? '{}')).toEqual({
-      apiKey: 'AIza-local-device-key',
-      model: 'gemini-4-hydrogen',
+    await waitFor(() => {
+      expect(
+        screen.getByText('Auto-selected best model for your key'),
+      ).toBeTruthy();
     });
 
-    // Reopen AI drawer, ask question, and jump to Surah 1
+    expect(
+      fetchMock.mock.calls.some(
+        ([callUrl, callInit]) =>
+          String(callUrl) ===
+            'https://generativelanguage.googleapis.com/v1beta/models' &&
+          callInit?.method === 'GET',
+      ),
+    ).toBe(true);
+
+    const modelGroup = screen.getByRole('group', { name: 'AI Model' });
+    const bestBtn = within(modelGroup).getByRole('button', {
+      name: /Best.*Gemini 2\.5 Pro/i,
+    });
+    const mediumBtn = within(modelGroup).getByRole('button', {
+      name: /Medium.*Gemini 2\.5 Flash/i,
+    });
+    const fastBtn = within(modelGroup).getByRole('button', {
+      name: /Fast.*Gemini 2\.0 Flash-Lite/i,
+    });
+    expect(bestBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(mediumBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(fastBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Switch to Fast tier
+    fireEvent.click(fastBtn);
+    expect(fastBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      JSON.parse(window.localStorage.getItem(AI_PREFS_STORAGE_KEY) ?? '{}'),
+    ).toEqual({
+      apiKey: 'AIza-local-device-key',
+      model: 'gemini-2.0-flash-lite',
+      discoveredModels: [
+        { tier: 'best', id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+        { tier: 'medium', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+        {
+          tier: 'fast',
+          id: 'gemini-2.0-flash-lite',
+          label: 'Gemini 2.0 Flash-Lite',
+        },
+      ],
+    });
+
+    // Reopen AI drawer, ask question, verify selected model label & generateContent call, and jump to Surah 1
     fireEvent.click(screen.getByRole('button', { name: 'Open AI study assistant' }));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Gemini 4 Hydrogen')).toBeTruthy();
+    expect(within(dialog).getByText('Gemini 2.0 Flash-Lite')).toBeTruthy();
 
     fireEvent.change(
       within(dialog).getByRole('textbox', { name: 'Ask Islamic study question' }),
@@ -412,6 +486,13 @@ describe('AiAssistantDrawer', () => {
     await waitFor(() => {
       expect(within(dialog).getByText('Al-Fatihah is the opening chapter.')).toBeTruthy();
     });
+    expect(
+      fetchMock.mock.calls.some(([callUrl]) =>
+        String(callUrl).includes(
+          '/models/gemini-2.0-flash-lite:generateContent',
+        ),
+      ),
+    ).toBe(true);
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -420,14 +501,15 @@ describe('AiAssistantDrawer', () => {
       expect(screen.getByRole('heading', { name: 'Al-Fatihah' })).toBeTruthy();
     });
 
-    // Return to Settings and clear key
+    // Return to Settings and clear key -> clears key and discoveredModels
     const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
     fireEvent.click(within(primaryNav).getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('button', { name: 'Refresh Models' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear Key' }));
     expect(screen.queryByText('Key saved')).toBeNull();
     expect(JSON.parse(window.localStorage.getItem(AI_PREFS_STORAGE_KEY) ?? '{}')).toEqual({
       apiKey: '',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.0-flash-lite',
     });
   });
 });
