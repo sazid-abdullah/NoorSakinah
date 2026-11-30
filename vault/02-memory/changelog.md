@@ -94,3 +94,7 @@
 
 ## Step 10B — Verse of the Day & Adhkar/Tasbih Cards in TodayView (2026-11-30)
 - Integrated the offline **Verse of the Day** and tabbed **Adhkar & Tasbih** cards into `src/views/TodayView.tsx` backed by `src/services/dailyContent.ts`, added bilingual `en`/`bn` keys (`src/i18n/translations.ts`) and mobile-safe styles (`css/style.css`), verified in `src/tests/todayAndStudyView.test.tsx` and synced to Capacitor Android.
+
+
+## Step 11A — Opt-In Local Prayer Notifications Service & Capacitor Plugin (2026-11-30)
+- Installed `@capacitor/local-notifications` (`^8.3.1`), configured `LocalNotifications` in `capacitor.config.ts`, and added `src/services/prayerNotifications.ts` (opt-in `noorsakinah_prayer_notif_v1` prefs, pure `buildUpcomingPrayerNotifications`, and `createPrayerNotificationBridge` with static-web no-op fallback), verified in `src/tests/prayerNotifications.test.ts` and synced via `cap sync android`.

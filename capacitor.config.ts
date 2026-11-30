@@ -10,6 +10,11 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
+  plugins: {
+    LocalNotifications: {
+      iconColor: '#07251E',
+    },
+  },
 };
 
 export default config;
