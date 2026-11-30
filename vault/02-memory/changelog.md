@@ -106,3 +106,6 @@
 
 ## Step 12 — Android APK Splash Diet, Open Issues Polish & v1.0.0 Release Prep (2026-11-30)
 - Replaced the 26 redundant Android `splash.png` assets with a compact `<layer-list>` `drawable/splash.xml` (`#07251E` + centered `@mipmap/ic_launcher`), gated `TodayView`'s `Cached offline` badge on `!prayerLoading && prayerFromCache`, updated `hadithRegistry.ts` `"of the"` normalization with test coverage, mocked `/calendarByCity/` in `app.test.tsx`, and bumped `package.json` to `1.0.0`.
+
+## Step 13A — Prayer Reminders Enable Fix, TodayView Date Header & StudyView Pack Card Removal (2026-11-30)
+- Added `checkPermissions()` pre-check and `Capacitor.Plugins.LocalNotifications` fallback in `src/services/prayerNotifications.ts` plus `notifEnableFailed` error alert in `src/App.tsx`, polished `TodayView` header with localized weekday + Gregorian date alongside Hijri date (removing `Karachi (18°)`), and removed the Offline Content Packs UI from `src/views/StudyView.tsx` while keeping background IndexedDB caching active.

@@ -212,7 +212,18 @@ describe('TodayView', () => {
     );
 
     const prayerSection = screen.getByRole('region', { name: 'Prayer Times' });
+    const expectedEnDate = new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(fixedNow);
     expect(await within(prayerSection).findByText('18 Jumādā al-ākhirah 1448 AH')).toBeTruthy();
+    expect(within(prayerSection).getByText(expectedEnDate)).toBeTruthy();
+    expect(prayerSection.querySelector('.prayer-hijri-meta')?.textContent).toBe(
+      `${expectedEnDate} • 18 Jumādā al-ākhirah 1448 AH`,
+    );
+    expect(within(prayerSection).queryByText('Karachi (18°)')).toBeNull();
     expect(within(prayerSection).getByText('4:47 AM')).toBeTruthy();
     expect(within(prayerSection).getByText('Sunrise')).toBeTruthy();
     expect(within(prayerSection).getByText('6:05 AM')).toBeTruthy();
@@ -254,7 +265,16 @@ describe('TodayView', () => {
     );
 
     const bnPrayerSection = screen.getByRole('region', { name: 'নামাজের সময়সূচি' });
+    const expectedBnDate = new Intl.DateTimeFormat('bn-BD', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(fixedNow);
     expect(await within(bnPrayerSection).findByText('৪:৪৭ AM')).toBeTruthy();
+    expect(within(bnPrayerSection).getByText(expectedBnDate)).toBeTruthy();
+    expect(within(bnPrayerSection).getByText('18 Jumādā al-ākhirah 1448 AH')).toBeTruthy();
+    expect(within(bnPrayerSection).queryByText('করাচি (১৮°)')).toBeNull();
     expect(within(bnPrayerSection).getByText('সূর্যোদয়')).toBeTruthy();
     expect(within(bnPrayerSection).getByText('৬:০৫ AM')).toBeTruthy();
     expect(within(bnPrayerSection).getByText('বাকি ২ ঘণ্টা ৪৪ মি.')).toBeTruthy();
@@ -715,20 +735,13 @@ describe('StudyView', () => {
     ).toBeTruthy();
   });
 
-  it('displays verified IndexedDB packs with SHA-256 prefix, deletes a pack, and clears all packs', async () => {
-    const p1 = await saveVerifiedPack({
+  it('hides Offline Content Packs UI while keeping Saved Bookmarks and Saved Hadiths active', async () => {
+    await saveVerifiedPack({
       id: 'quran:surah:1:uthmani',
       kind: 'quran',
       lang: 'ar',
       version: '1.0.0',
       rawPayload: JSON.stringify({ verses: [{ id: 1, text: 'Bismillah' }] }),
-    });
-    const p2 = await saveVerifiedPack({
-      id: 'tafsir:en:1',
-      kind: 'tafsir',
-      lang: 'en',
-      version: '1.0.0',
-      rawPayload: JSON.stringify({ ayahs: [{ ayah: 1, text: 'Tafsir text' }] }),
     });
 
     render(
@@ -739,29 +752,10 @@ describe('StudyView', () => {
       </PreferencesProvider>,
     );
 
-    expect(await screen.findByText('quran:surah:1:uthmani')).toBeTruthy();
-    expect(screen.getByText('tafsir:en:1')).toBeTruthy();
-    expect(screen.getByText(p1.sha256.slice(0, 8))).toBeTruthy();
-    expect(screen.getByText(p2.sha256.slice(0, 8))).toBeTruthy();
-    expect(screen.getByText(/Storage used: \d+ B/)).toBeTruthy();
-
-    const firstPackItem = screen.getByText('quran:surah:1:uthmani').closest('li')!;
-    fireEvent.click(within(firstPackItem).getByRole('button', { name: 'Delete' }));
-
-    await waitFor(() => {
-      expect(screen.queryByText('quran:surah:1:uthmani')).toBeNull();
-    });
-    expect(screen.getByText('tafsir:en:1')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Offline Cache' }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          'No offline packs cached yet. Open surahs or tafsir to cache them for offline use.',
-        ),
-      ).toBeTruthy();
-    });
-    expect(screen.getByText('Storage used: 0 B')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Saved Bookmarks' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Saved Hadiths' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Offline Content Packs' })).toBeNull();
+    expect(screen.queryByText('Offline Content Packs')).toBeNull();
+    expect(screen.queryByText('quran:surah:1:uthmani')).toBeNull();
   });
 });

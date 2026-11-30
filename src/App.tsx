@@ -261,6 +261,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     );
   const [notifScheduledCount, setNotifScheduledCount] = useState<number>(0);
   const [notifSyncing, setNotifSyncing] = useState<boolean>(false);
+  const [notifError, setNotifError] = useState<string | null>(null);
   const [prayerPrefsVersion, setPrayerPrefsVersion] = useState<number>(0);
 
   const activeTab = route.tab;
@@ -490,6 +491,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   }, []);
 
   const handleEnableNotifications = useCallback(async () => {
+    setNotifError(null);
     try {
       const permission = await bridge.requestPermission();
       setNotifPermission(permission);
@@ -500,13 +502,17 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         };
         savePrayerNotifPrefs(next);
         setNotifPrefs(next);
+      } else if (permission !== 'denied') {
+        setNotifError(t(prefs.lang, 'notifEnableFailed'));
       }
     } catch {
       setNotifPermission('unsupported');
+      setNotifError(t(prefs.lang, 'notifEnableFailed'));
     }
-  }, [bridge, notifPrefs]);
+  }, [bridge, notifPrefs, prefs.lang]);
 
   const handleDisableNotifications = useCallback(() => {
+    setNotifError(null);
     const next: PrayerNotificationPrefs = {
       ...notifPrefs,
       enabled: false,
@@ -820,6 +826,12 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                     {notifPermission === 'denied' && (
                       <div className="sync-error" role="alert">
                         <span>{t(prefs.lang, 'notifDeniedHelp')}</span>
+                      </div>
+                    )}
+
+                    {notifError !== null && (
+                      <div className="sync-error" role="alert">
+                        <span>{notifError}</span>
                       </div>
                     )}
 

@@ -342,9 +342,34 @@ export interface CreatePrayerNotificationBridgeOptions {
   loadNativePlugin?: () => Promise<LocalNotificationsPluginLike>;
 }
 
+function getGlobalNativePlugin(): LocalNotificationsPluginLike | undefined {
+  return (
+    globalThis as {
+      Capacitor?: {
+        Plugins?: {
+          LocalNotifications?: LocalNotificationsPluginLike;
+        };
+      };
+    }
+  ).Capacitor?.Plugins?.LocalNotifications;
+}
+
 async function defaultLoadNativePlugin(): Promise<LocalNotificationsPluginLike> {
-  const mod = await import('@capacitor/local-notifications');
-  return mod.LocalNotifications as unknown as LocalNotificationsPluginLike;
+  try {
+    const mod = await import('@capacitor/local-notifications');
+    if (mod?.LocalNotifications) {
+      return mod.LocalNotifications as unknown as LocalNotificationsPluginLike;
+    }
+  } catch {
+    // Fall back to Capacitor's global plugin registry if dynamic import fails in WebView.
+  }
+
+  const fallback = getGlobalNativePlugin();
+  if (fallback) {
+    return fallback;
+  }
+
+  throw new Error('LocalNotifications plugin is unavailable');
 }
 
 function mapPermissionState(display: unknown): PrayerNotificationPermission {
@@ -430,6 +455,10 @@ export function createPrayerNotificationBridge(
         const plugin = await getNativePlugin();
         if (!plugin) {
           return 'unsupported';
+        }
+        const existing = await plugin.checkPermissions();
+        if (mapPermissionState(existing?.display) === 'granted') {
+          return 'granted';
         }
         const status = await plugin.requestPermissions();
         return mapPermissionState(status?.display);

@@ -254,6 +254,34 @@ describe('Prayer Reminders Settings UI & auto-sync', () => {
     expect(screen.queryByRole('group', { name: 'Notify for prayers' })).toBeNull();
   });
 
+  it('surfaces notifEnableFailed alert instead of failing silently when requestPermission returns unsupported', async () => {
+    const mockFetch = createMockPrayerFetch();
+    const mock = createMockBridge({
+      supported: true,
+      initialPermission: 'prompt',
+      requestResult: 'unsupported',
+    });
+
+    renderAppWithBridge(mock.bridge, mockFetch);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable Reminders' }));
+
+    await waitFor(() => {
+      expect(mock.requestPermission).toHaveBeenCalledTimes(1);
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(
+      'Could not enable reminders. Check notification permission in Android Settings.',
+    );
+
+    const rawSaved = window.localStorage.getItem(PRAYER_NOTIF_STORAGE_KEY);
+    if (rawSaved !== null) {
+      expect(JSON.parse(rawSaved).enabled).toBe(false);
+    }
+    expect(mock.syncPrayerNotifications).not.toHaveBeenCalled();
+  });
+
   it('re-syncs on prayer toggle, lead time, Bangla switch, TodayView city change, and cancels on disable', async () => {
     const mockFetch = createMockPrayerFetch();
     const mock = createMockBridge({

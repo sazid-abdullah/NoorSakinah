@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { t, type TranslationKey } from '../i18n/translations';
+import { t, type Lang, type TranslationKey } from '../i18n/translations';
 import {
   TASBIH_PRESETS,
   getAdhkarByCategory,
@@ -80,6 +80,19 @@ const ADHKAR_CATEGORIES: readonly {
   { id: 'evening', labelKey: 'adhkarCatEvening' },
   { id: 'after-salat', labelKey: 'adhkarCatAfterSalat' },
 ];
+
+function formatGregorianHeaderDate(date: Date, lang: Lang): string {
+  try {
+    return new Intl.DateTimeFormat(lang === 'bn' ? 'bn-BD' : 'en-US', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(date);
+  } catch {
+    return date.toDateString();
+  }
+}
 
 export function TodayView({
   onOpenSurah,
@@ -223,6 +236,7 @@ export function TodayView({
     )?.id ?? BANGLADESH_CITY_PRESETS[0].id;
 
   const nextPrayer = schedule ? computeNextPrayer(schedule, clockNow) : null;
+  const gregorianText = formatGregorianHeaderDate(clockNow, prefs.lang);
   const hijriText =
     schedule &&
     (schedule.hijri.day || schedule.hijri.monthEn || schedule.hijri.year)
@@ -252,7 +266,15 @@ export function TodayView({
             {t(prefs.lang, 'todayPrayerTimesHeading')}
           </h2>
           <div className="prayer-header-meta">
-            {hijriText && <span className="prayer-hijri-meta">{hijriText}</span>}
+            <span className="prayer-hijri-meta">
+              <span>{gregorianText}</span>
+              {hijriText && (
+                <>
+                  <span aria-hidden="true"> • </span>
+                  <span>{hijriText}</span>
+                </>
+              )}
+            </span>
             {!prayerLoading && prayerFromCache && (
               <span className="status-badge">{t(prefs.lang, 'quranCachedBadge')}</span>
             )}
@@ -295,10 +317,6 @@ export function TodayView({
               {t(prefs.lang, 'prayerSchoolShafi')}
             </button>
           </div>
-
-          <span className="prayer-method-note">
-            {t(prefs.lang, 'prayerMethodNote')}
-          </span>
         </div>
 
         {prayerLoading && (
