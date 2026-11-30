@@ -2340,3 +2340,25 @@ a:focus-visible {
   gap: 0.45rem;
   min-width: 0;
 }
+
+
+/* Prayer Reminders Settings */
+.notif-lead-group {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 640px) {
+  .notif-lead-group {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.notif-summary-text {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}

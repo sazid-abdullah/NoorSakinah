@@ -40,6 +40,7 @@ import {
 export interface TodayViewProps {
   onOpenSurah: (surah: number) => void;
   onOpenQuran: () => void;
+  onPrayerPrefsChange?: () => void;
   fetchImpl?: typeof fetch;
   now?: Date;
 }
@@ -83,6 +84,7 @@ const ADHKAR_CATEGORIES: readonly {
 export function TodayView({
   onOpenSurah,
   onOpenQuran,
+  onPrayerPrefsChange,
   fetchImpl,
   now,
 }: TodayViewProps) {
@@ -192,29 +194,27 @@ export function TodayView({
         (item) => item.id === nextCityValue || item.city === nextCityValue,
       ) ?? BANGLADESH_CITY_PRESETS[0];
 
-    setPrayerPrefs((prev) => {
-      const next: PrayerLocationPrefs = {
-        ...prev,
-        city: preset.city,
-        country: preset.country,
-      };
-      savePrayerPrefs(next);
-      return next;
-    });
+    const next: PrayerLocationPrefs = {
+      ...prayerPrefs,
+      city: preset.city,
+      country: preset.country,
+    };
+    savePrayerPrefs(next);
+    setPrayerPrefs(next);
+    onPrayerPrefsChange?.();
   };
 
   const handleSchoolChange = (school: PrayerSchool) => {
-    setPrayerPrefs((prev) => {
-      if (prev.school === school) {
-        return prev;
-      }
-      const next: PrayerLocationPrefs = {
-        ...prev,
-        school,
-      };
-      savePrayerPrefs(next);
-      return next;
-    });
+    if (prayerPrefs.school === school) {
+      return;
+    }
+    const next: PrayerLocationPrefs = {
+      ...prayerPrefs,
+      school,
+    };
+    savePrayerPrefs(next);
+    setPrayerPrefs(next);
+    onPrayerPrefsChange?.();
   };
 
   const selectedCityId =

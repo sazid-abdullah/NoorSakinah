@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
@@ -17,9 +17,23 @@ import {
   isValidHadithCollectionId,
   type HadithCollectionId,
 } from './services/hadithRegistry';
+import {
+  createPrayerNotificationBridge,
+  loadPrayerNotifPrefs,
+  savePrayerNotifPrefs,
+  type PrayerLeadMinutes,
+  type PrayerNotificationBridge,
+  type PrayerNotificationPermission,
+  type PrayerNotificationPrefs,
+} from './services/prayerNotifications';
+import {
+  fetchMonthlyPrayerTimes,
+  loadPrayerPrefs,
+} from './services/prayerTimesApi';
 import { useAudioPlayer } from './store/audioPlayer';
 import { useAuthSync, type SyncStatus } from './store/authSync';
 import { usePreferences } from './store/preferences';
+import { SALAT_NAMES, type SalatName } from './store/worshipTracker';
 import { HadithView } from './views/HadithView';
 import { QuranView } from './views/QuranView';
 import { StudyView } from './views/StudyView';
@@ -29,6 +43,8 @@ export type TabId = 'today' | 'quran' | 'hadith' | 'study' | 'settings';
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
+  notificationBridge?: PrayerNotificationBridge;
+  now?: Date;
 }
 
 interface ParsedRoute {
@@ -47,6 +63,24 @@ const SYNC_STATUS_KEYS: Record<SyncStatus, TranslationKey> = {
   synced: 'syncStatusSynced',
   error: 'syncStatusError',
 };
+
+const SALAT_LABEL_KEYS: Record<SalatName, TranslationKey> = {
+  fajr: 'salatFajr',
+  dhuhr: 'salatDhuhr',
+  asr: 'salatAsr',
+  maghrib: 'salatMaghrib',
+  isha: 'salatIsha',
+};
+
+const NOTIF_LEAD_OPTIONS: readonly {
+  value: PrayerLeadMinutes;
+  labelKey: TranslationKey;
+}[] = [
+  { value: 0, labelKey: 'notifLeadAtTime' },
+  { value: 5, labelKey: 'notifLead5' },
+  { value: 10, labelKey: 'notifLead10' },
+  { value: 15, labelKey: 'notifLead15' },
+];
 
 interface TabMeta {
   id: TabId;
@@ -193,7 +227,7 @@ function ThemeIcon({ isDark }: { isDark: boolean }) {
   );
 }
 
-export function App({ fetchImpl }: AppProps = {}) {
+export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const { prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript } = usePreferences();
   const { currentTrack, reciterId, autoAdvance, setReciterId, setAutoAdvance } =
     useAudioPlayer();
@@ -207,6 +241,10 @@ export function App({ fetchImpl }: AppProps = {}) {
     signOut,
     syncNow,
   } = useAuthSync();
+  const bridge = useMemo(
+    () => notificationBridge ?? createPrayerNotificationBridge(),
+    [notificationBridge],
+  );
   const [route, setRoute] = useState<ParsedRoute>(() =>
     parseRouteFromHash(window.location.hash),
   );
@@ -214,6 +252,16 @@ export function App({ fetchImpl }: AppProps = {}) {
   const [aiPrefs, setAiPrefs] = useState<AiPrefs>(() => loadAiPrefs());
   const [aiOpen, setAiOpen] = useState<boolean>(false);
   const [aiKeyInput, setAiKeyInput] = useState<string>('');
+  const [notifPrefs, setNotifPrefs] = useState<PrayerNotificationPrefs>(() =>
+    loadPrayerNotifPrefs(),
+  );
+  const [notifPermission, setNotifPermission] =
+    useState<PrayerNotificationPermission>(() =>
+      bridge.isSupported() ? 'prompt' : 'unsupported',
+    );
+  const [notifScheduledCount, setNotifScheduledCount] = useState<number>(0);
+  const [notifSyncing, setNotifSyncing] = useState<boolean>(false);
+  const [prayerPrefsVersion, setPrayerPrefsVersion] = useState<number>(0);
 
   const activeTab = route.tab;
   const selectedSurah = route.surah;
@@ -233,6 +281,99 @@ export function App({ fetchImpl }: AppProps = {}) {
       window.removeEventListener('hashchange', onHashChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (!bridge.isSupported()) {
+      setNotifPermission('unsupported');
+      return;
+    }
+    let cancelled = false;
+    bridge
+      .checkPermission()
+      .then((perm) => {
+        if (!cancelled) {
+          setNotifPermission(perm);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNotifPermission('unsupported');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge.isSupported()) {
+      return;
+    }
+
+    if (!notifPrefs.enabled) {
+      setNotifSyncing(false);
+      setNotifScheduledCount(0);
+      void bridge.cancelAllPrayerNotifications();
+      return;
+    }
+
+    let cancelled = false;
+    setNotifSyncing(true);
+
+    const runSync = async () => {
+      try {
+        const prayerPrefs = loadPrayerPrefs();
+        const baseNow = now ?? new Date();
+        const year = baseNow.getFullYear();
+        const month = baseNow.getMonth() + 1;
+        const nextMonthDate = new Date(year, month, 1);
+
+        const [currentRes, nextRes] = await Promise.all([
+          fetchMonthlyPrayerTimes(year, month, prayerPrefs, { fetchImpl }),
+          baseNow.getDate() >= 24
+            ? fetchMonthlyPrayerTimes(
+                nextMonthDate.getFullYear(),
+                nextMonthDate.getMonth() + 1,
+                prayerPrefs,
+                { fetchImpl },
+              ).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        if (cancelled) {
+          return;
+        }
+
+        const schedules = nextRes
+          ? [...currentRes.data, ...nextRes.data]
+          : currentRes.data;
+
+        const result = await bridge.syncPrayerNotifications(
+          schedules,
+          notifPrefs,
+          prefs.lang,
+          baseNow,
+        );
+
+        if (!cancelled) {
+          setNotifScheduledCount(result.scheduledCount);
+          setNotifPermission(result.permission);
+        }
+      } catch {
+        // Ignore transient fetch/bridge errors so the UI remains responsive.
+      } finally {
+        if (!cancelled) {
+          setNotifSyncing(false);
+        }
+      }
+    };
+
+    void runSync();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge, notifPrefs, prefs.lang, prayerPrefsVersion, fetchImpl, now]);
 
   const navigateToTab = useCallback((tab: TabId) => {
     const nextHash = `#/${tab}`;
@@ -344,6 +485,78 @@ export function App({ fetchImpl }: AppProps = {}) {
     setAiKeyInput('');
   }, []);
 
+  const handlePrayerPrefsChange = useCallback(() => {
+    setPrayerPrefsVersion((v) => v + 1);
+  }, []);
+
+  const handleEnableNotifications = useCallback(async () => {
+    try {
+      const permission = await bridge.requestPermission();
+      setNotifPermission(permission);
+      if (permission === 'granted') {
+        const next: PrayerNotificationPrefs = {
+          ...notifPrefs,
+          enabled: true,
+        };
+        savePrayerNotifPrefs(next);
+        setNotifPrefs(next);
+      }
+    } catch {
+      setNotifPermission('unsupported');
+    }
+  }, [bridge, notifPrefs]);
+
+  const handleDisableNotifications = useCallback(() => {
+    const next: PrayerNotificationPrefs = {
+      ...notifPrefs,
+      enabled: false,
+    };
+    savePrayerNotifPrefs(next);
+    setNotifPrefs(next);
+  }, [notifPrefs]);
+
+  const handleToggleNotifPrayer = useCallback(
+    (salat: SalatName) => {
+      const next: PrayerNotificationPrefs = {
+        ...notifPrefs,
+        prayers: {
+          ...notifPrefs.prayers,
+          [salat]: !notifPrefs.prayers[salat],
+        },
+      };
+      savePrayerNotifPrefs(next);
+      setNotifPrefs(next);
+    },
+    [notifPrefs],
+  );
+
+  const handleSelectNotifLead = useCallback(
+    (leadMinutes: PrayerLeadMinutes) => {
+      const next: PrayerNotificationPrefs = {
+        ...notifPrefs,
+        leadMinutes,
+      };
+      savePrayerNotifPrefs(next);
+      setNotifPrefs(next);
+    },
+    [notifPrefs],
+  );
+
+  const notifSupported = bridge.isSupported();
+  const notifStatusKey: TranslationKey = !notifSupported
+    ? 'notifStatusOff'
+    : notifPermission === 'denied'
+      ? 'notifStatusDenied'
+      : notifPrefs.enabled
+        ? 'notifStatusActive'
+        : 'notifStatusOff';
+  const notifBadgeSyncStatus: SyncStatus =
+    notifStatusKey === 'notifStatusActive'
+      ? 'synced'
+      : notifStatusKey === 'notifStatusDenied'
+        ? 'error'
+        : 'local';
+
   const currentTabMeta = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
 
   return (
@@ -427,7 +640,9 @@ export function App({ fetchImpl }: AppProps = {}) {
             <TodayView
               onOpenSurah={handleSelectSurah}
               onOpenQuran={() => navigateToTab('quran')}
+              onPrayerPrefsChange={handlePrayerPrefsChange}
               fetchImpl={fetchImpl}
+              now={now}
             />
           )}
 
@@ -562,6 +777,111 @@ export function App({ fetchImpl }: AppProps = {}) {
                     {t(prefs.lang, 'audioAutoAdvanceOff')}
                   </button>
                 </div>
+              </div>
+
+              <div className="sync-card">
+                <div className="sync-card-header">
+                  <span className="sync-card-title">{t(prefs.lang, 'notifSettingsTitle')}</span>
+                  <span
+                    className="status-badge sync-status-badge"
+                    data-sync-status={notifBadgeSyncStatus}
+                  >
+                    <span className="status-dot" aria-hidden="true" />
+                    {t(prefs.lang, notifStatusKey)}
+                  </span>
+                </div>
+
+                {!notifSupported ? (
+                  <p className="sync-card-text">{t(prefs.lang, 'notifWebOnlyNote')}</p>
+                ) : (
+                  <>
+                    <p className="sync-card-text">{t(prefs.lang, 'notifSettingsNote')}</p>
+
+                    <div className="sync-actions">
+                      {!notifPrefs.enabled ? (
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={() => void handleEnableNotifications()}
+                        >
+                          {t(prefs.lang, 'notifEnableCta')}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={handleDisableNotifications}
+                        >
+                          {t(prefs.lang, 'notifDisableCta')}
+                        </button>
+                      )}
+                    </div>
+
+                    {notifPermission === 'denied' && (
+                      <div className="sync-error" role="alert">
+                        <span>{t(prefs.lang, 'notifDeniedHelp')}</span>
+                      </div>
+                    )}
+
+                    {notifPrefs.enabled && (
+                      <>
+                        <div className="settings-group">
+                          <span className="settings-label">
+                            {t(prefs.lang, 'notifPrayersLabel')}
+                          </span>
+                          <div
+                            className="salat-grid"
+                            role="group"
+                            aria-label={t(prefs.lang, 'notifPrayersLabel')}
+                          >
+                            {SALAT_NAMES.map((salat) => (
+                              <button
+                                key={salat}
+                                type="button"
+                                className="salat-btn"
+                                aria-pressed={notifPrefs.prayers[salat]}
+                                onClick={() => handleToggleNotifPrayer(salat)}
+                              >
+                                {t(prefs.lang, SALAT_LABEL_KEYS[salat])}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="settings-group">
+                          <span className="settings-label">
+                            {t(prefs.lang, 'notifLeadLabel')}
+                          </span>
+                          <div
+                            className="segmented-control notif-lead-group"
+                            role="group"
+                            aria-label={t(prefs.lang, 'notifLeadLabel')}
+                          >
+                            {NOTIF_LEAD_OPTIONS.map((option) => (
+                              <button
+                                key={option.value}
+                                type="button"
+                                className="segment-btn"
+                                aria-pressed={notifPrefs.leadMinutes === option.value}
+                                onClick={() => handleSelectNotifLead(option.value)}
+                              >
+                                {t(prefs.lang, option.labelKey)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <p
+                          className="notif-summary-text"
+                          aria-live="polite"
+                          aria-busy={notifSyncing}
+                        >
+                          {t(prefs.lang, 'notifScheduledSummary')}: {notifScheduledCount}
+                        </p>
+                      </>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="sync-card">

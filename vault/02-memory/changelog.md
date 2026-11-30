@@ -98,3 +98,7 @@
 
 ## Step 11A — Opt-In Local Prayer Notifications Service & Capacitor Plugin (2026-11-30)
 - Installed `@capacitor/local-notifications` (`^8.3.1`), configured `LocalNotifications` in `capacitor.config.ts`, and added `src/services/prayerNotifications.ts` (opt-in `noorsakinah_prayer_notif_v1` prefs, pure `buildUpcomingPrayerNotifications`, and `createPrayerNotificationBridge` with static-web no-op fallback), verified in `src/tests/prayerNotifications.test.ts` and synced via `cap sync android`.
+
+
+## Step 11B — Prayer Reminders Settings UI & Auto-Sync (2026-11-30)
+- Added the opt-in **Prayer Reminders** Settings card in `src/App.tsx` backed by `src/services/prayerNotifications.ts` with automatic month-boundary re-sync across reminder prefs, language, and `TodayView` city/school changes (`src/views/TodayView.tsx`), bilingual EN/BN keys (`src/i18n/translations.ts`), token styles (`css/style.css`), and `src/tests/prayerNotificationsUi.test.tsx`.
