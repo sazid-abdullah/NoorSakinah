@@ -96,6 +96,14 @@ describe('hadithRegistry URLs, slugs, and guards', () => {
       localizeHadithSectionTitle('tirmidhi', 2, 'The Chapters on Prayer', 'bn'),
     ).toBe('সালাত (নামাজ)');
     expect(
+      localizeHadithSectionTitle(
+        'abudawud',
+        3,
+        "The Book Of The Prayer For Rain (Kitab al-Istisqa')",
+        'bn',
+      ),
+    ).toBe('ইসতিসকা (বৃষ্টির জন্য দুআ)');
+    expect(
       localizeHadithSectionTitle('bukhari', 99, 'Unmapped Custom Chapter', 'bn'),
     ).toBe('Unmapped Custom Chapter');
     expect(localizeHadithSectionTitle('bukhari', 1, '   ', 'bn')).toBe('   ');

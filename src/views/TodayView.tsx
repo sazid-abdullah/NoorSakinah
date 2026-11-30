@@ -253,7 +253,7 @@ export function TodayView({
           </h2>
           <div className="prayer-header-meta">
             {hijriText && <span className="prayer-hijri-meta">{hijriText}</span>}
-            {prayerFromCache && (
+            {!prayerLoading && prayerFromCache && (
               <span className="status-badge">{t(prefs.lang, 'quranCachedBadge')}</span>
             )}
           </div>

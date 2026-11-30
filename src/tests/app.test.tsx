@@ -159,6 +159,43 @@ function createMockFetch(): typeof fetch {
       );
     }
 
+    if (url.includes('/calendarByCity/')) {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, '0');
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const yyyy = now.getFullYear();
+      const dateStr = `${dd}-${mm}-${yyyy}`;
+      return new Response(
+        JSON.stringify({
+          code: 200,
+          status: 'OK',
+          data: [
+            {
+              timings: {
+                Fajr: '04:47 (+06)',
+                Sunrise: '06:05 (+06)',
+                Dhuhr: '11:51 (+06)',
+                Asr: '15:44 (+06)',
+                Maghrib: '17:37 (+06)',
+                Isha: '18:54 (+06)',
+              },
+              date: {
+                readable: dateStr,
+                gregorian: { date: dateStr },
+                hijri: {
+                  day: '19',
+                  month: { en: 'Jumādā al-ākhirah', ar: 'جُمادى الآخرة' },
+                  year: '1448',
+                },
+              },
+              meta: { timezone: 'Asia/Dhaka' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
     return new Response('Not Found', { status: 404 });
   }) as typeof fetch;
 }

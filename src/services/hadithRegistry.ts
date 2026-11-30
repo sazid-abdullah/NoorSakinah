@@ -360,7 +360,7 @@ function normalizeSectionTitleForLookup(rawTitle: string): string {
     .toLowerCase();
 
   return withoutParens
-    .replace(/^(?:the\s+)?(?:book|chapters?)\s+(?:of|on)\s+/i, '')
+    .replace(/^(?:the\s+)?(?:book|chapters?)\s+(?:of|on)\s+(?:the\s+)?/i, '')
     .replace(/[:.]+$/, '')
     .trim();
 }

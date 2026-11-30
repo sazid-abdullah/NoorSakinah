@@ -102,3 +102,7 @@
 
 ## Step 11B — Prayer Reminders Settings UI & Auto-Sync (2026-11-30)
 - Added the opt-in **Prayer Reminders** Settings card in `src/App.tsx` backed by `src/services/prayerNotifications.ts` with automatic month-boundary re-sync across reminder prefs, language, and `TodayView` city/school changes (`src/views/TodayView.tsx`), bilingual EN/BN keys (`src/i18n/translations.ts`), token styles (`css/style.css`), and `src/tests/prayerNotificationsUi.test.tsx`.
+
+
+## Step 12 — Android APK Splash Diet, Open Issues Polish & v1.0.0 Release Prep (2026-11-30)
+- Replaced the 26 redundant Android `splash.png` assets with a compact `<layer-list>` `drawable/splash.xml` (`#07251E` + centered `@mipmap/ic_launcher`), gated `TodayView`'s `Cached offline` badge on `!prayerLoading && prayerFromCache`, updated `hadithRegistry.ts` `"of the"` normalization with test coverage, mocked `/calendarByCity/` in `app.test.tsx`, and bumped `package.json` to `1.0.0`.

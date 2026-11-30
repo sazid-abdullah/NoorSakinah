@@ -59,7 +59,7 @@ NoorSakinah is a React + TypeScript + Vite web application with Vitest for unit/
 - `.github/workflows/deploy-web.yml` — GitHub Actions CI/CD workflow running `npm ci`, typecheck, Vitest, Vite build, and deploying `dist/` to GitHub Pages.
 - `.github/workflows/build-android.yml` — GitHub Actions CI workflow running typecheck, Vitest, Vite build, `npx cap sync android`, `./gradlew assembleDebug`, and uploading `NoorSakinah-android-debug-apk`.
 - `capacitor.config.ts` — Capacitor configuration (`appId: 'com.noorsakinah.app'`, `webDir: 'dist'`, HTTPS Android scheme, `#07251E` background).
-- `android/` — Generated Capacitor Android project hardened with HTTPS-only `network_security_config.xml` and foreground media playback / notification permissions in `AndroidManifest.xml`.
+- `android/` — Generated Capacitor Android project hardened with HTTPS-only `network_security_config.xml`, foreground media playback / notification permissions in `AndroidManifest.xml`, and a compact XML `<layer-list>` splash drawable (`drawable/splash.xml`).
 - `.env.example` — Template documenting optional public `VITE_FIREBASE_*` environment variables.
 - `vite.config.ts` — Combined Vite (`base: './'`) and Vitest (`jsdom`) configuration.
 - `tsconfig.json` — Strict TypeScript configuration (`noEmit: true`).
