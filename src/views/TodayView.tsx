@@ -1,6 +1,22 @@
 import { useEffect, useState } from 'react';
 import { t, type TranslationKey } from '../i18n/translations';
 import {
+  TASBIH_PRESETS,
+  getAdhkarByCategory,
+  getVerseOfTheDay,
+  incrementDhikrProgress,
+  incrementTasbih,
+  loadTasbihState,
+  resetDhikrProgress,
+  resetTasbihCount,
+  sanitizeTasbihState,
+  saveTasbihState,
+  selectTasbihPreset,
+  setTasbihTarget,
+  type AdhkarCategory,
+  type TasbihState,
+} from '../services/dailyContent';
+import {
   BANGLADESH_CITY_PRESETS,
   type DailyPrayerSchedule,
   type PrayerLocationPrefs,
@@ -53,6 +69,17 @@ const PRAYER_SLOTS: readonly PrayerSlotMeta[] = [
   { key: 'isha', labelKey: 'salatIsha', isFard: true },
 ];
 
+const TASBIH_QUICK_TARGETS = [33, 99, 100] as const;
+
+const ADHKAR_CATEGORIES: readonly {
+  id: AdhkarCategory;
+  labelKey: TranslationKey;
+}[] = [
+  { id: 'morning', labelKey: 'adhkarCatMorning' },
+  { id: 'evening', labelKey: 'adhkarCatEvening' },
+  { id: 'after-salat', labelKey: 'adhkarCatAfterSalat' },
+];
+
 export function TodayView({
   onOpenSurah,
   onOpenQuran,
@@ -83,6 +110,25 @@ export function TodayView({
   const [prayerLoading, setPrayerLoading] = useState<boolean>(true);
   const [prayerError, setPrayerError] = useState<boolean>(false);
   const [prayerRetryTick, setPrayerRetryTick] = useState<number>(0);
+
+  const [tasbihState, setTasbihState] = useState<TasbihState>(() =>
+    loadTasbihState(prayerDateKey),
+  );
+  const [dhikrMode, setDhikrMode] = useState<'tasbih' | 'adhkar'>('tasbih');
+  const [adhkarCategory, setAdhkarCategory] =
+    useState<AdhkarCategory>('morning');
+
+  useEffect(() => {
+    setTasbihState((prev) =>
+      prev.dateKey === prayerDateKey
+        ? prev
+        : sanitizeTasbihState(prev, prayerDateKey),
+    );
+  }, [prayerDateKey]);
+
+  useEffect(() => {
+    saveTasbihState(tasbihState);
+  }, [tasbihState]);
 
   useEffect(() => {
     if (now !== undefined) {
@@ -184,6 +230,16 @@ export function TodayView({
       : null;
 
   const progressValue = Math.min(todayRecord.ayahsRead, state.dailyAyahGoal);
+  const dailyVerse = getVerseOfTheDay(clockNow);
+  const activePreset =
+    TASBIH_PRESETS.find((preset) => preset.id === tasbihState.activePresetId) ??
+    TASBIH_PRESETS[0];
+  const tasbihTargetReached = tasbihState.count >= tasbihState.target;
+  const tasbihProgressPct = Math.min(
+    100,
+    Math.round((tasbihState.count / Math.max(1, tasbihState.target)) * 100),
+  );
+  const categoryAdhkar = getAdhkarByCategory(adhkarCategory);
 
   return (
     <div className="today-stack">
@@ -358,6 +414,256 @@ export function TodayView({
             </span>
           </div>
         </div>
+      </section>
+
+      <section
+        className="today-card verse-day-card"
+        aria-labelledby="today-verse-heading"
+      >
+        <div className="today-card-header">
+          <h2 id="today-verse-heading" className="today-card-title">
+            {t(prefs.lang, 'todayVerseHeading')}
+          </h2>
+          <span className="status-badge">
+            {prefs.lang === 'bn'
+              ? dailyVerse.surahNameBn
+              : dailyVerse.surahNameEn}{' '}
+            {dailyVerse.surah}:{dailyVerse.ayah}
+          </span>
+        </div>
+
+        <p className="verse-day-arabic" dir="rtl" lang="ar">
+          {dailyVerse.arabic}
+        </p>
+
+        <p className="verse-day-text">
+          {prefs.lang === 'bn' ? dailyVerse.textBn : dailyVerse.textEn}
+        </p>
+
+        <div className="verse-day-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => onOpenSurah(dailyVerse.surah)}
+          >
+            {t(prefs.lang, 'todayVerseOpenSurah')}
+          </button>
+        </div>
+      </section>
+
+      <section
+        className="today-card dhikr-card"
+        aria-labelledby="today-dhikr-heading"
+      >
+        <div className="today-card-header">
+          <h2 id="today-dhikr-heading" className="today-card-title">
+            {t(prefs.lang, 'todayDhikrHeading')}
+          </h2>
+          <span className="status-badge">
+            {t(prefs.lang, 'dhikrTotalTodayLabel')}: {tasbihState.totalToday}
+          </span>
+        </div>
+
+        <div
+          className="segmented-control dhikr-mode-toggle"
+          role="group"
+          aria-label={t(prefs.lang, 'todayDhikrHeading')}
+        >
+          <button
+            type="button"
+            className="segment-btn"
+            aria-pressed={dhikrMode === 'tasbih'}
+            onClick={() => setDhikrMode('tasbih')}
+          >
+            {t(prefs.lang, 'dhikrModeTasbih')}
+          </button>
+          <button
+            type="button"
+            className="segment-btn"
+            aria-pressed={dhikrMode === 'adhkar'}
+            onClick={() => setDhikrMode('adhkar')}
+          >
+            {t(prefs.lang, 'dhikrModeAdhkar')}
+          </button>
+        </div>
+
+        {dhikrMode === 'tasbih' ? (
+          <>
+            <div
+              className="tasbih-presets"
+              role="group"
+              aria-label={t(prefs.lang, 'dhikrModeTasbih')}
+            >
+              {TASBIH_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="tasbih-preset-chip"
+                  aria-pressed={tasbihState.activePresetId === preset.id}
+                  onClick={() =>
+                    setTasbihState((prev) =>
+                      selectTasbihPreset(prev, preset.id, prayerDateKey),
+                    )
+                  }
+                >
+                  {prefs.lang === 'bn' ? preset.labelBn : preset.labelEn}
+                </button>
+              ))}
+            </div>
+
+            <div className="tasbih-display">
+              <p className="tasbih-arabic" dir="rtl" lang="ar">
+                {activePreset.arabic}
+              </p>
+              <div className="tasbih-readout-row">
+                <span className="tasbih-counter-value">
+                  {tasbihState.count} / {tasbihState.target}
+                </span>
+                {tasbihTargetReached && (
+                  <span className="status-badge tasbih-complete-badge">
+                    {t(prefs.lang, 'tasbihCompleteBadge')}
+                  </span>
+                )}
+              </div>
+              <div className="tasbih-progress-track" aria-hidden="true">
+                <div
+                  className="tasbih-progress-fill"
+                  style={{ width: `${tasbihProgressPct}%` }}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn-primary tasbih-tap-btn"
+              onClick={() =>
+                setTasbihState((prev) => incrementTasbih(prev, prayerDateKey))
+              }
+            >
+              {t(prefs.lang, 'tasbihTapLabel')}
+            </button>
+
+            <div className="tasbih-controls-row">
+              <div
+                className="tasbih-target-group"
+                role="group"
+                aria-label={t(prefs.lang, 'tasbihTargetLabel')}
+              >
+                <span className="tasbih-target-label">
+                  {t(prefs.lang, 'tasbihTargetLabel')}:
+                </span>
+                {TASBIH_QUICK_TARGETS.map((targetVal) => (
+                  <button
+                    key={targetVal}
+                    type="button"
+                    className="btn-ghost tasbih-target-btn"
+                    aria-pressed={tasbihState.target === targetVal}
+                    onClick={() =>
+                      setTasbihState((prev) =>
+                        setTasbihTarget(prev, targetVal, prayerDateKey),
+                      )
+                    }
+                  >
+                    {targetVal}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() =>
+                  setTasbihState((prev) =>
+                    resetTasbihCount(prev, prayerDateKey),
+                  )
+                }
+              >
+                {t(prefs.lang, 'tasbihResetLabel')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              className="segmented-control adhkar-category-toggle"
+              role="group"
+              aria-label={t(prefs.lang, 'dhikrModeAdhkar')}
+            >
+              {ADHKAR_CATEGORIES.map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  className="segment-btn"
+                  aria-pressed={adhkarCategory === category.id}
+                  onClick={() => setAdhkarCategory(category.id)}
+                >
+                  {t(prefs.lang, category.labelKey)}
+                </button>
+              ))}
+            </div>
+
+            <ul className="adhkar-list">
+              {categoryAdhkar.map((item) => {
+                const done = tasbihState.adhkarProgress[item.id] ?? 0;
+                const isDone = done >= item.targetCount;
+                return (
+                  <li key={item.id} className="adhkar-item-card">
+                    <p className="adhkar-arabic" dir="rtl" lang="ar">
+                      {item.arabic}
+                    </p>
+                    <p className="adhkar-translit">{item.transliteration}</p>
+                    <p className="adhkar-meaning">
+                      {prefs.lang === 'bn' ? item.textBn : item.textEn}
+                    </p>
+                    <div className="adhkar-footer">
+                      <span className="adhkar-ref">
+                        {prefs.lang === 'bn'
+                          ? item.referenceBn
+                          : item.referenceEn}
+                      </span>
+                      <div className="adhkar-actions">
+                        <span className="status-badge">
+                          {done} / {item.targetCount}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={isDone}
+                          onClick={() =>
+                            setTasbihState((prev) =>
+                              incrementDhikrProgress(
+                                prev,
+                                item.id,
+                                item.targetCount,
+                                prayerDateKey,
+                              ),
+                            )
+                          }
+                        >
+                          {isDone
+                            ? t(prefs.lang, 'adhkarCompletedLabel')
+                            : t(prefs.lang, 'adhkarCountAction')}
+                        </button>
+                        {done > 0 && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() =>
+                              setTasbihState((prev) =>
+                                resetDhikrProgress(prev, item.id, prayerDateKey),
+                              )
+                            }
+                          >
+                            {t(prefs.lang, 'tasbihResetLabel')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
       </section>
 
       <section className="today-card" aria-labelledby="today-study-heading">

@@ -2,6 +2,11 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  TASBIH_STORAGE_KEY,
+  getAdhkarByCategory,
+  getVerseOfTheDay,
+} from '../services/dailyContent';
+import {
   clearAllPacks,
   closeOfflineDb,
   saveVerifiedPack,
@@ -407,6 +412,208 @@ describe('TodayView', () => {
     fireEvent.click(within(alertBox).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('4:47 AM')).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders deterministic Verse of the Day in EN and BN and opens the surah', async () => {
+    const fixedNow = new Date(2026, 10, 30, 13, 0);
+    const expectedVerse = getVerseOfTheDay(fixedNow);
+    const onOpenSurah = vi.fn();
+
+    const { unmount } = render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={onOpenSurah}
+              onOpenQuran={vi.fn()}
+              fetchImpl={createMockPrayerFetch({ gregorianDate: '30-11-2026' })}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const verseSection = screen.getByRole('region', { name: 'Verse of the Day' });
+    expect(within(verseSection).getByText(expectedVerse.arabic)).toBeTruthy();
+    expect(within(verseSection).getByText(expectedVerse.textEn)).toBeTruthy();
+    expect(
+      within(verseSection).getByText(
+        `${expectedVerse.surahNameEn} ${expectedVerse.surah}:${expectedVerse.ayah}`,
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(within(verseSection).getByRole('button', { name: 'Read Surah' }));
+    expect(onOpenSurah).toHaveBeenCalledWith(expectedVerse.surah);
+
+    unmount();
+
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={createMockPrayerFetch({ gregorianDate: '30-11-2026' })}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const bnVerseSection = screen.getByRole('region', { name: 'আজকের আয়াত' });
+    expect(within(bnVerseSection).getByText(expectedVerse.arabic)).toBeTruthy();
+    expect(within(bnVerseSection).getByText(expectedVerse.textBn)).toBeTruthy();
+    expect(
+      within(bnVerseSection).getByText(
+        `${expectedVerse.surahNameBn} ${expectedVerse.surah}:${expectedVerse.ayah}`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('increments Tasbih, persists across remount, switches presets, changes target to 99, reaches target badge, and resets count while keeping Today total', async () => {
+    const fixedNow = new Date(2026, 10, 30, 13, 0);
+    const fetchMock = createMockPrayerFetch({ gregorianDate: '30-11-2026' });
+
+    const { unmount } = render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const dhikrSection = screen.getByRole('region', { name: 'Adhkar & Tasbih' });
+    const tapBtn = within(dhikrSection).getByRole('button', { name: 'Tap to Count' });
+
+    fireEvent.click(tapBtn);
+    fireEvent.click(tapBtn);
+    expect(within(dhikrSection).getByText('2 / 33')).toBeTruthy();
+    expect(within(dhikrSection).getByText('Today: 2')).toBeTruthy();
+
+    unmount();
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const remountedSection = screen.getByRole('region', { name: 'Adhkar & Tasbih' });
+    expect(within(remountedSection).getByText('2 / 33')).toBeTruthy();
+    expect(within(remountedSection).getByText('Today: 2')).toBeTruthy();
+
+    // Switch preset -> resets active count to 0, keeps Today total
+    fireEvent.click(within(remountedSection).getByRole('button', { name: 'Allahu Akbar' }));
+    expect(within(remountedSection).getByText('0 / 34')).toBeTruthy();
+    expect(within(remountedSection).getByText('Today: 2')).toBeTruthy();
+
+    // Change target to 99
+    fireEvent.click(within(remountedSection).getByRole('button', { name: '99' }));
+    expect(within(remountedSection).getByText('0 / 99')).toBeTruthy();
+
+    // Switch back to SubhanAllah (33) and tap 33 times to reach target badge
+    fireEvent.click(within(remountedSection).getByRole('button', { name: 'SubhanAllah' }));
+    expect(within(remountedSection).getByText('0 / 33')).toBeTruthy();
+    const remountedTapBtn = within(remountedSection).getByRole('button', {
+      name: 'Tap to Count',
+    });
+    for (let i = 0; i < 33; i += 1) {
+      fireEvent.click(remountedTapBtn);
+    }
+    expect(within(remountedSection).getByText('33 / 33')).toBeTruthy();
+    expect(within(remountedSection).getByText('Target reached')).toBeTruthy();
+    expect(within(remountedSection).getByText('Today: 35')).toBeTruthy();
+
+    // Reset active count while preserving Today total
+    fireEvent.click(within(remountedSection).getByRole('button', { name: 'Reset' }));
+    expect(within(remountedSection).getByText('0 / 33')).toBeTruthy();
+    expect(within(remountedSection).queryByText('Target reached')).toBeNull();
+    expect(within(remountedSection).getByText('Today: 35')).toBeTruthy();
+
+    const stored = JSON.parse(
+      window.localStorage.getItem(TASBIH_STORAGE_KEY) ?? '{}',
+    );
+    expect(stored.totalToday).toBe(35);
+    expect(stored.count).toBe(0);
+  });
+
+  it('switches to Daily Adhkar mode, renders Morning/Evening/After Salat items, increments to cap, and resets', async () => {
+    const fixedNow = new Date(2026, 10, 30, 13, 0);
+    const morningFirst = getAdhkarByCategory('morning')[0];
+    const eveningItems = getAdhkarByCategory('evening');
+    const eveningThreeX = eveningItems.find((item) => item.targetCount === 3)!;
+    const afterSalatFirst = getAdhkarByCategory('after-salat')[0];
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={createMockPrayerFetch({ gregorianDate: '30-11-2026' })}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const dhikrSection = screen.getByRole('region', { name: 'Adhkar & Tasbih' });
+    fireEvent.click(within(dhikrSection).getByRole('button', { name: 'Daily Adhkar' }));
+
+    // Morning items rendered by default
+    expect(within(dhikrSection).getByText(morningFirst.transliteration)).toBeTruthy();
+
+    // Switch to After Salat
+    fireEvent.click(within(dhikrSection).getByRole('button', { name: 'After Salat' }));
+    expect(within(dhikrSection).getByText(afterSalatFirst.transliteration)).toBeTruthy();
+
+    // Switch to Evening and increment the 3x item to cap
+    fireEvent.click(within(dhikrSection).getByRole('button', { name: 'Evening' }));
+    const card = within(dhikrSection)
+      .getByText(eveningThreeX.transliteration)
+      .closest('li')!;
+
+    expect(within(card).getByText('0 / 3')).toBeTruthy();
+    const countBtn = within(card).getByRole('button', { name: 'Count' });
+    fireEvent.click(countBtn);
+    fireEvent.click(countBtn);
+    fireEvent.click(countBtn);
+
+    expect(within(card).getByText('3 / 3')).toBeTruthy();
+    const doneBtn = within(card).getByRole('button', { name: 'Done' }) as HTMLButtonElement;
+    expect(doneBtn.disabled).toBe(true);
+    expect(within(dhikrSection).getByText('Today: 3')).toBeTruthy();
+
+    // Reset dhikr item progress
+    fireEvent.click(within(card).getByRole('button', { name: 'Reset' }));
+    expect(within(card).getByText('0 / 3')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Count' })).toBeTruthy();
   });
 });
 

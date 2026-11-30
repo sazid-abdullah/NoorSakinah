@@ -90,3 +90,7 @@
 
 ## Step 10A — Offline-First Daily Content & Tasbih Service (2026-11-29)
 - Added `src/services/dailyContent.ts` (`DAILY_VERSES` + deterministic `getVerseOfTheDay`, curated `ADHKAR_ITEMS`/`getAdhkarByCategory`, `TASBIH_PRESETS`, daily-resetting `noorsakinah_tasbih_v1` storage helpers, and 6 pure Tasbih/Adhkar reducers), verified in `src/tests/dailyContent.test.ts`.
+
+
+## Step 10B — Verse of the Day & Adhkar/Tasbih Cards in TodayView (2026-11-30)
+- Integrated the offline **Verse of the Day** and tabbed **Adhkar & Tasbih** cards into `src/views/TodayView.tsx` backed by `src/services/dailyContent.ts`, added bilingual `en`/`bn` keys (`src/i18n/translations.ts`) and mobile-safe styles (`css/style.css`), verified in `src/tests/todayAndStudyView.test.tsx` and synced to Capacitor Android.

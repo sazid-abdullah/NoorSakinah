@@ -2079,3 +2079,264 @@ a:focus-visible {
   outline: none;
   border-color: var(--gold);
 }
+
+
+/* Verse of the Day & Adhkar/Tasbih Cards */
+.verse-day-card,
+.dhikr-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.verse-day-arabic {
+  margin: 0;
+  font-family: var(--font-ar);
+  font-size: 1.45rem;
+  line-height: 2.1;
+  color: var(--text);
+  text-align: right;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.verse-day-text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: var(--text-muted);
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.verse-day-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.dhikr-mode-toggle,
+.adhkar-category-toggle {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-category-toggle {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tasbih-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tasbih-preset-chip {
+  padding: 0.42rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--control-bg);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  min-width: 0;
+  max-width: 100%;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tasbih-preset-chip:hover {
+  border-color: var(--gold);
+}
+
+.tasbih-preset-chip[aria-pressed="true"] {
+  background-color: var(--teal-soft);
+  color: var(--teal);
+  border-color: var(--teal);
+}
+
+.tasbih-display {
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--control-bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  text-align: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tasbih-arabic {
+  margin: 0;
+  font-family: var(--font-ar);
+  font-size: 1.6rem;
+  line-height: 1.9;
+  color: var(--text);
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tasbih-readout-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.tasbih-counter-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.tasbih-complete-badge {
+  background-color: var(--gold-soft);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.tasbih-progress-track {
+  width: 100%;
+  max-width: 100%;
+  height: 0.55rem;
+  border-radius: 9999px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.tasbih-progress-fill {
+  height: 100%;
+  background-color: var(--teal);
+  border-radius: 9999px;
+  transition: width 0.2s ease;
+}
+
+.tasbih-tap-btn {
+  width: 100%;
+  min-height: 3.1rem;
+  font-size: 1rem;
+  font-weight: 700;
+  border-radius: 0.875rem;
+}
+
+.tasbih-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tasbih-target-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.tasbih-target-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tasbih-target-btn {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8125rem;
+}
+
+.adhkar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-item-card {
+  padding: 0.95rem;
+  border-radius: 0.875rem;
+  background-color: var(--control-bg);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-arabic {
+  margin: 0;
+  font-family: var(--font-ar);
+  font-size: 1.35rem;
+  line-height: 2;
+  color: var(--text);
+  text-align: right;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-translit {
+  margin: 0;
+  font-size: 0.875rem;
+  font-style: italic;
+  color: var(--teal);
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-meaning {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adhkar-ref {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  min-width: 0;
+  word-break: break-word;
+}
+
+.adhkar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
