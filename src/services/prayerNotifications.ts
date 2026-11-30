@@ -340,6 +340,30 @@ export interface PrayerNotificationBridge {
 export interface CreatePrayerNotificationBridgeOptions {
   isNative?: () => boolean;
   loadNativePlugin?: () => Promise<LocalNotificationsPluginLike>;
+  permissionTimeoutMs?: number;
+}
+
+const DEFAULT_PERMISSION_TIMEOUT_MS = 4000;
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number = DEFAULT_PERMISSION_TIMEOUT_MS,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('Permission request timed out'));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 function getGlobalNativePlugin(): LocalNotificationsPluginLike | undefined {
@@ -412,6 +436,12 @@ export function createPrayerNotificationBridge(
 ): PrayerNotificationBridge {
   const isNative = options.isNative ?? (() => isCapacitorNativeWebView());
   const loadNativePlugin = options.loadNativePlugin ?? defaultLoadNativePlugin;
+  const permissionTimeoutMs =
+    typeof options.permissionTimeoutMs === 'number' &&
+    Number.isFinite(options.permissionTimeoutMs) &&
+    options.permissionTimeoutMs > 0
+      ? options.permissionTimeoutMs
+      : DEFAULT_PERMISSION_TIMEOUT_MS;
 
   let pluginPromise: Promise<LocalNotificationsPluginLike | null> | null = null;
 
@@ -440,7 +470,10 @@ export function createPrayerNotificationBridge(
         if (!plugin) {
           return 'unsupported';
         }
-        const status = await plugin.checkPermissions();
+        const status = await withTimeout(
+          plugin.checkPermissions(),
+          permissionTimeoutMs,
+        );
         return mapPermissionState(status?.display);
       } catch {
         return 'unsupported';
@@ -456,11 +489,17 @@ export function createPrayerNotificationBridge(
         if (!plugin) {
           return 'unsupported';
         }
-        const existing = await plugin.checkPermissions();
+        const existing = await withTimeout(
+          plugin.checkPermissions(),
+          permissionTimeoutMs,
+        );
         if (mapPermissionState(existing?.display) === 'granted') {
           return 'granted';
         }
-        const status = await plugin.requestPermissions();
+        const status = await withTimeout(
+          plugin.requestPermissions(),
+          permissionTimeoutMs,
+        );
         return mapPermissionState(status?.display);
       } catch {
         return 'unsupported';

@@ -24,12 +24,12 @@ export interface TieredAiModel {
 const AI_MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,80}$/i;
 const AI_TIER_ORDER: readonly AiModelTier[] = ['best', 'medium', 'fast'];
 const NON_TEXT_MODEL_RE =
-  /embedding|imagen|veo|aqa|tts|audio|live|vision|robotics|computer-use|deep-research|thinking/i;
+  /embedding|imagen|image|veo|aqa|tts|audio|live|vision|robotics|computer-use|deep-research|thinking|omni|argon|carbon|neon|hydrogen|ultra|(?:^|-)pro(?:-|$)/i;
 
 export const DEFAULT_TIERED_MODELS: readonly TieredAiModel[] = [
-  { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-  { tier: 'medium', id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-  { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+  { tier: 'best', id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { tier: 'medium', id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { tier: 'fast', id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
 ] as const;
 
 export const AI_MODELS: readonly { id: AiModelId; label: string }[] =
@@ -300,7 +300,12 @@ export function categorizeGeminiModels(rawModels: unknown): TieredAiModel[] {
       continue;
     }
     const id = entry.name.slice('models/'.length);
-    if (!isValidAiModelId(id) || seenIds.has(id) || NON_TEXT_MODEL_RE.test(id)) {
+    if (
+      !isValidAiModelId(id) ||
+      seenIds.has(id) ||
+      NON_TEXT_MODEL_RE.test(id) ||
+      !/flash/i.test(id)
+    ) {
       continue;
     }
     if (

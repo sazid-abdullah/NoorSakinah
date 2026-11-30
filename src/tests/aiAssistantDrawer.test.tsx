@@ -299,18 +299,33 @@ describe('AiAssistantDrawer', () => {
                 supportedGenerationMethods: ['embedContent'],
               },
               {
+                name: 'models/gemini-4-argon',
+                displayName: 'Gemini 4 Argon',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
                 name: 'models/gemini-2.5-pro',
                 displayName: 'Gemini 2.5 Pro',
                 supportedGenerationMethods: ['generateContent'],
               },
               {
-                name: 'models/gemini-2.5-flash',
-                displayName: 'Gemini 2.5 Flash',
+                name: 'models/gemini-2.5-flash-image-preview',
+                displayName: 'Gemini 2.5 Flash Image Preview',
                 supportedGenerationMethods: ['generateContent'],
               },
               {
-                name: 'models/gemini-2.0-flash-lite',
-                displayName: 'Gemini 2.0 Flash-Lite',
+                name: 'models/gemini-3.8-flash',
+                displayName: 'Gemini 3.8 Flash',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-3.6-flash',
+                displayName: 'Gemini 3.6 Flash',
+                supportedGenerationMethods: ['generateContent'],
+              },
+              {
+                name: 'models/gemini-3.5-flash-lite',
+                displayName: 'Gemini 3.5 Flash-Lite',
                 supportedGenerationMethods: ['generateContent'],
               },
               {
@@ -441,13 +456,13 @@ describe('AiAssistantDrawer', () => {
 
     const modelGroup = screen.getByRole('group', { name: 'AI Model' });
     const bestBtn = within(modelGroup).getByRole('button', {
-      name: /Best.*Gemini 2\.5 Pro/i,
+      name: /Best.*Gemini 3\.8 Flash/i,
     });
     const mediumBtn = within(modelGroup).getByRole('button', {
-      name: /Medium.*Gemini 2\.5 Flash/i,
+      name: /Medium.*Gemini 3\.6 Flash/i,
     });
     const fastBtn = within(modelGroup).getByRole('button', {
-      name: /Fast.*Gemini 2\.0 Flash-Lite/i,
+      name: /Fast.*Gemini 3\.5 Flash-Lite/i,
     });
     expect(bestBtn.getAttribute('aria-pressed')).toBe('true');
     expect(mediumBtn.getAttribute('aria-pressed')).toBe('false');
@@ -460,14 +475,14 @@ describe('AiAssistantDrawer', () => {
       JSON.parse(window.localStorage.getItem(AI_PREFS_STORAGE_KEY) ?? '{}'),
     ).toEqual({
       apiKey: 'AIza-local-device-key',
-      model: 'gemini-2.0-flash-lite',
+      model: 'gemini-3.5-flash-lite',
       discoveredModels: [
-        { tier: 'best', id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-        { tier: 'medium', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+        { tier: 'best', id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+        { tier: 'medium', id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
         {
           tier: 'fast',
-          id: 'gemini-2.0-flash-lite',
-          label: 'Gemini 2.0 Flash-Lite',
+          id: 'gemini-3.5-flash-lite',
+          label: 'Gemini 3.5 Flash-Lite',
         },
       ],
     });
@@ -475,7 +490,7 @@ describe('AiAssistantDrawer', () => {
     // Reopen AI drawer, ask question, verify selected model label & generateContent call, and jump to Surah 1
     fireEvent.click(screen.getByRole('button', { name: 'Open AI study assistant' }));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Gemini 2.0 Flash-Lite')).toBeTruthy();
+    expect(within(dialog).getByText('Gemini 3.5 Flash-Lite')).toBeTruthy();
 
     fireEvent.change(
       within(dialog).getByRole('textbox', { name: 'Ask Islamic study question' }),
@@ -489,7 +504,7 @@ describe('AiAssistantDrawer', () => {
     expect(
       fetchMock.mock.calls.some(([callUrl]) =>
         String(callUrl).includes(
-          '/models/gemini-2.0-flash-lite:generateContent',
+          '/models/gemini-3.5-flash-lite:generateContent',
         ),
       ),
     ).toBe(true);
@@ -509,7 +524,7 @@ describe('AiAssistantDrawer', () => {
     expect(screen.queryByText('Key saved')).toBeNull();
     expect(JSON.parse(window.localStorage.getItem(AI_PREFS_STORAGE_KEY) ?? '{}')).toEqual({
       apiKey: '',
-      model: 'gemini-2.0-flash-lite',
+      model: 'gemini-3.5-flash-lite',
     });
   });
 });

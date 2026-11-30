@@ -112,3 +112,7 @@
 
 ## Step 13B — Automatic Gemini Model Discovery & 3-Tier BYOK Picker (2026-11-30)
 - Added `GET /v1beta/models` BYOK discovery (`discoverAvailableGeminiModels`), text-generation filtering & Best/Medium/Fast categorization (`categorizeGeminiModels`), and `formatAiModelLabel` in `src/services/aiAssistant.ts`, wired auto-discovery + Refresh Models + `.ai-tier-grid` picker in `src/App.tsx`, `AiAssistantDrawer.tsx`, `src/i18n/translations.ts`, and `css/style.css`, and updated `aiAssistant.test.ts` and `aiAssistantDrawer.test.tsx`.
+
+## Step 13C — Prayer Notification Permission Timeout Guard & Loading State (2026-11-30)
+- Added `withTimeout(..., permissionTimeoutMs = 4000)` around `checkPermissions()` / `requestPermissions()` in `src/services/prayerNotifications.ts` so hanging native permission prompts resolve to `'unsupported'`, added `notifEnabling` disabled state on **Enable Reminders** in `src/App.tsx`, and added timeout unit tests in `src/tests/prayerNotifications.test.ts`.
+- Step 13C (AI): Restricted `categorizeGeminiModels()` and `DEFAULT_TIERED_MODELS` in `src/services/aiAssistant.ts` to Free-Tier-compatible Gemini Flash/Flash-Lite text models (`gemini-3.8-flash` / `gemini-3.6-flash` / `gemini-3.5-flash-lite`), excluding paid-only/image models (`pro`, `argon`, `carbon`, `neon`, `hydrogen`, `omni`, `image`), with updated tests in `aiAssistant.test.ts` and `aiAssistantDrawer.test.tsx`.

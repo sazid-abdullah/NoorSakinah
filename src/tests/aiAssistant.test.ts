@@ -43,18 +43,18 @@ describe('aiAssistant preferences and URL helpers', () => {
     );
     expect(AI_PREFS_STORAGE_KEY).toBe('noorsakinah_ai_prefs_v1');
     expect(DEFAULT_TIERED_MODELS).toEqual([
-      { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-      { tier: 'medium', id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-      { tier: 'fast', id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+      { tier: 'best', id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+      { tier: 'medium', id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+      { tier: 'fast', id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
     ]);
     expect(AI_MODELS).toEqual([
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-      { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
     ]);
     expect(DEFAULT_AI_PREFS).toEqual({
       apiKey: '',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
     });
   });
 
@@ -135,7 +135,7 @@ describe('aiAssistant preferences and URL helpers', () => {
     expect(formatAiModelLabel('gemini-3-pro', discovered)).toBe(
       'Gemini 3 Pro Custom',
     );
-    expect(formatAiModelLabel('gemini-2.5-flash')).toBe('Gemini 2.5 Flash');
+    expect(formatAiModelLabel('gemini-3.8-flash')).toBe('Gemini 3.8 Flash');
     expect(formatAiModelLabel('gemini-2.0-flash-exp')).toBe(
       'Gemini 2.0 Flash Exp',
     );
@@ -491,7 +491,7 @@ describe('askIslamicAssistant', () => {
     };
     const sysText = parsedBody.systemInstruction.parts[0].text;
     expect(sysText).toContain('English (en)');
-    expect(result.model).toBe('gemini-2.5-flash');
+    expect(result.model).toBe('gemini-3.8-flash');
     expect(result.citations).toHaveLength(1);
   });
 
@@ -600,13 +600,33 @@ describe('askIslamicAssistant', () => {
 });
 
 describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
-  it('filters non-text/specialized models and categorizes 1, 2, and 5+ eligible models into distinct tiers', () => {
+  it('excludes paid-only and non-text models and categorizes 1, 2, and 5+ eligible Flash models into distinct tiers', () => {
     expect(categorizeGeminiModels(null)).toEqual([]);
     expect(
       categorizeGeminiModels([
         {
           name: 'models/embedding-001',
           supportedGenerationMethods: ['embedContent'],
+        },
+        {
+          name: 'models/gemini-4-argon',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-4-carbon',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-pro',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-3.1-pro-preview',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-2.5-flash-image-preview',
+          supportedGenerationMethods: ['generateContent'],
         },
         {
           name: 'models/gemini-2.5-flash-preview-tts',
@@ -635,16 +655,16 @@ describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
     expect(
       categorizeGeminiModels([
         {
-          name: 'models/gemini-2.5-flash-lite',
-          displayName: 'Gemini 2.5 Flash-Lite',
+          name: 'models/gemini-3.5-flash-lite',
+          displayName: 'Gemini 3.5 Flash-Lite',
           supportedGenerationMethods: ['generateContent'],
         },
       ]),
     ).toEqual([
       {
         tier: 'best',
-        id: 'gemini-2.5-flash-lite',
-        label: 'Gemini 2.5 Flash-Lite',
+        id: 'gemini-3.5-flash-lite',
+        label: 'Gemini 3.5 Flash-Lite',
       },
     ]);
 
@@ -652,26 +672,26 @@ describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
     expect(
       categorizeGeminiModels([
         {
-          name: 'models/gemini-2.5-flash-lite',
-          displayName: 'Gemini 2.5 Flash-Lite',
+          name: 'models/gemini-3.5-flash-lite',
+          displayName: 'Gemini 3.5 Flash-Lite',
           supportedGenerationMethods: ['generateContent'],
         },
         {
-          name: 'models/gemini-2.5-flash',
-          displayName: 'Gemini 2.5 Flash',
+          name: 'models/gemini-3.8-flash',
+          displayName: 'Gemini 3.8 Flash',
           supportedGenerationMethods: ['generateContent'],
         },
       ]),
     ).toEqual([
-      { tier: 'best', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { tier: 'best', id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
       {
         tier: 'fast',
-        id: 'gemini-2.5-flash-lite',
-        label: 'Gemini 2.5 Flash-Lite',
+        id: 'gemini-3.5-flash-lite',
+        label: 'Gemini 3.5 Flash-Lite',
       },
     ]);
 
-    // 5+ eligible models -> [best, medium, fast] preferring stable over preview/exp
+    // 5+ models including paid-only exclusions -> [best, medium, fast] Flash-only
     expect(
       categorizeGeminiModels([
         {
@@ -679,8 +699,13 @@ describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
           supportedGenerationMethods: ['embedContent'],
         },
         {
-          name: 'models/gemini-2.5-flash-preview-05-20',
-          displayName: 'Gemini 2.5 Flash Preview',
+          name: 'models/gemini-4-argon',
+          displayName: 'Gemini 4 Argon',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-4-carbon',
+          displayName: 'Gemini 4 Carbon',
           supportedGenerationMethods: ['generateContent'],
         },
         {
@@ -689,18 +714,33 @@ describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
           supportedGenerationMethods: ['generateContent'],
         },
         {
-          name: 'models/gemini-2.5-flash',
-          displayName: 'Gemini 2.5 Flash',
+          name: 'models/gemini-3.1-pro-preview',
+          displayName: 'Gemini 3.1 Pro Preview',
           supportedGenerationMethods: ['generateContent'],
         },
         {
-          name: 'models/gemini-2.0-flash',
-          displayName: 'Gemini 2.0 Flash',
+          name: 'models/gemini-2.5-flash-image-preview',
+          displayName: 'Gemini 2.5 Flash Image Preview',
           supportedGenerationMethods: ['generateContent'],
         },
         {
-          name: 'models/gemini-2.5-flash-lite',
-          displayName: 'Gemini 2.5 Flash-Lite',
+          name: 'models/gemini-3.9-flash-preview',
+          displayName: 'Gemini 3.9 Flash Preview',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-3.8-flash',
+          displayName: 'Gemini 3.8 Flash',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-3.6-flash',
+          displayName: 'Gemini 3.6 Flash',
+          supportedGenerationMethods: ['generateContent'],
+        },
+        {
+          name: 'models/gemini-3.5-flash-lite',
+          displayName: 'Gemini 3.5 Flash-Lite',
           supportedGenerationMethods: ['generateContent'],
         },
         {
@@ -710,12 +750,12 @@ describe('categorizeGeminiModels and discoverAvailableGeminiModels', () => {
         },
       ]),
     ).toEqual([
-      { tier: 'best', id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-      { tier: 'medium', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { tier: 'best', id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+      { tier: 'medium', id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
       {
         tier: 'fast',
-        id: 'gemini-2.5-flash-lite',
-        label: 'Gemini 2.5 Flash-Lite',
+        id: 'gemini-3.5-flash-lite',
+        label: 'Gemini 3.5 Flash-Lite',
       },
     ]);
   });

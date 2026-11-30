@@ -272,6 +272,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     );
   const [notifScheduledCount, setNotifScheduledCount] = useState<number>(0);
   const [notifSyncing, setNotifSyncing] = useState<boolean>(false);
+  const [notifEnabling, setNotifEnabling] = useState<boolean>(false);
   const [notifError, setNotifError] = useState<string | null>(null);
   const [prayerPrefsVersion, setPrayerPrefsVersion] = useState<number>(0);
 
@@ -542,6 +543,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
   const handleEnableNotifications = useCallback(async () => {
     setNotifError(null);
+    setNotifEnabling(true);
     try {
       const permission = await bridge.requestPermission();
       setNotifPermission(permission);
@@ -558,6 +560,8 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     } catch {
       setNotifPermission('unsupported');
       setNotifError(t(prefs.lang, 'notifEnableFailed'));
+    } finally {
+      setNotifEnabling(false);
     }
   }, [bridge, notifPrefs, prefs.lang]);
 
@@ -858,6 +862,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                         <button
                           type="button"
                           className="btn-primary"
+                          disabled={notifEnabling}
                           onClick={() => void handleEnableNotifications()}
                         >
                           {t(prefs.lang, 'notifEnableCta')}

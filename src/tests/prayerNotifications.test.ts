@@ -410,4 +410,31 @@ describe('createPrayerNotificationBridge', () => {
       ),
     ).toEqual({ scheduledCount: 0, permission: 'granted' });
   });
+
+  it('resolves checkPermission and requestPermission to unsupported after permissionTimeoutMs when native bridge hangs', async () => {
+    const hangingRequestPlugin = createMockPlugin({
+      checkPermissions: vi.fn(async () => ({ display: 'prompt' })),
+      requestPermissions: vi.fn(
+        () => new Promise<{ display: string }>(() => {}),
+      ),
+    });
+    const bridge = createPrayerNotificationBridge({
+      isNative: () => true,
+      loadNativePlugin: async () => hangingRequestPlugin,
+      permissionTimeoutMs: 20,
+    });
+
+    expect(await bridge.requestPermission()).toBe('unsupported');
+
+    const hangingCheckPlugin = createMockPlugin({
+      checkPermissions: vi.fn(() => new Promise<{ display: string }>(() => {})),
+    });
+    const hangingCheckBridge = createPrayerNotificationBridge({
+      isNative: () => true,
+      loadNativePlugin: async () => hangingCheckPlugin,
+      permissionTimeoutMs: 20,
+    });
+
+    expect(await hangingCheckBridge.checkPermission()).toBe('unsupported');
+  });
 });
