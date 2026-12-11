@@ -41,8 +41,19 @@ function renderDrawer({
   open?: boolean;
   onClose?: () => void;
   onOpenSettings?: () => void;
-  onOpenSurah?: (surah: number) => void;
-  onOpenHadith?: (collection: 'bukhari' | 'muslim' | 'abudawud' | 'tirmidhi' | 'nasai' | 'ibnmajah' | 'nawawi', section: number | null) => void;
+  onOpenSurah?: (surah: number, ayah?: number | null) => void;
+  onOpenHadith?: (
+    collection:
+      | 'bukhari'
+      | 'muslim'
+      | 'abudawud'
+      | 'tirmidhi'
+      | 'nasai'
+      | 'ibnmajah'
+      | 'nawawi',
+    section: number | null,
+    hadithNumber?: number | null,
+  ) => void;
   aiPrefs?: AiPrefs;
   fetchImpl?: typeof fetch;
 } = {}) {
@@ -174,11 +185,11 @@ describe('AiAssistantDrawer', () => {
 
     fireEvent.click(within(items[0]).getByRole('button', { name: 'Open' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onOpenSurah).toHaveBeenCalledWith(2);
+    expect(onOpenSurah).toHaveBeenCalledWith(2, 153);
 
     fireEvent.click(within(items[1]).getByRole('button', { name: 'Open' }));
     expect(onClose).toHaveBeenCalledTimes(2);
-    expect(onOpenHadith).toHaveBeenCalledWith('bukhari', 1);
+    expect(onOpenHadith).toHaveBeenCalledWith('bukhari', 1, 1);
   });
 
   it('populates and submits a quick prompt chip when clicked', async () => {
@@ -511,7 +522,7 @@ describe('AiAssistantDrawer', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(window.location.hash).toBe('#/quran/1');
+    expect(window.location.hash).toBe('#/quran/1/1');
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Al-Fatihah' })).toBeTruthy();
     });

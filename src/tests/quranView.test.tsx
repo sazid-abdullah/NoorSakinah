@@ -537,4 +537,83 @@ describe('QuranView', () => {
       expect(playSurahBtn.disabled).toBe(false);
     });
   });
+
+  it('highlights and scrolls to targetAyah once without crashing when scrollIntoView is undefined', async () => {
+    const fetchMock = createMockFetch();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    try {
+      const first = render(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <AudioPlayerProvider createAudio={createFakeAudio}>
+              <QuranView selectedSurah={1} targetAyah={1} fetchImpl={fetchMock} />
+            </AudioPlayerProvider>
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+
+      await screen.findByText(
+        'In the name of Allah, the Entirely Merciful, the Especially Merciful.',
+      );
+
+      const ayahCard = document.querySelector('li[data-ayah="1"]');
+      expect(ayahCard).toBeTruthy();
+      expect(ayahCard?.getAttribute('data-highlighted')).toBe('true');
+      expect(ayahCard?.classList.contains('ayah-card-active')).toBe(true);
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({
+        behavior: 'smooth',
+        block: 'center',
+      });
+
+      // Toggling bookmark should not re-trigger scrollIntoView
+      fireEvent.click(screen.getByRole('button', { name: 'Add ayah bookmark' }));
+      await waitFor(() => {
+        expect(
+          screen.getByRole('button', { name: 'Remove ayah bookmark' }),
+        ).toBeTruthy();
+      });
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+      first.unmount();
+
+      // When scrollIntoView is undefined, rendering with targetAyah does not crash
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      });
+
+      render(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <AudioPlayerProvider createAudio={createFakeAudio}>
+              <QuranView selectedSurah={1} targetAyah={1} fetchImpl={fetchMock} />
+            </AudioPlayerProvider>
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+
+      await screen.findByText(
+        'In the name of Allah, the Entirely Merciful, the Especially Merciful.',
+      );
+      expect(
+        document.querySelector('li[data-ayah="1"]')?.getAttribute('data-highlighted'),
+      ).toBe('true');
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: originalScrollIntoView,
+      });
+    }
+  });
 });

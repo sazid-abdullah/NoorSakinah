@@ -472,4 +472,79 @@ describe('HadithView', () => {
       ).toBeTruthy();
     });
   });
+
+  it('auto-resolves section from hadithFirst..hadithLast when section is null, scrolls/highlights targetHadith, and clears on Back/Next', async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    try {
+      const onSelectSection = vi.fn();
+      const view = renderHadithView({
+        selectedCollection: 'bukhari',
+        targetHadith: 2,
+        onSelectSection,
+        fetchImpl: createHappyFetch(),
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('How is the Divine Inspiration revealed to you?'),
+        ).toBeTruthy();
+      });
+
+      expect(onSelectSection).toHaveBeenCalledWith('bukhari', 1, 2);
+
+      const targetItem = document.querySelector('li[data-hadith-number="2"]');
+      expect(targetItem).toBeTruthy();
+      expect(targetItem?.getAttribute('data-highlighted')).toBe('true');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({
+        behavior: 'smooth',
+        block: 'center',
+      });
+
+      // Clicking Next Chapter clears targetHadith (passes null)
+      fireEvent.click(screen.getByRole('button', { name: 'Next Chapter' }));
+      expect(onSelectSection).toHaveBeenLastCalledWith('bukhari', 2, null);
+
+      await waitFor(() => {
+        expect(screen.getByText('Islam is based on five pillars.')).toBeTruthy();
+      });
+
+      // Clicking Prev Chapter clears targetHadith (passes null)
+      fireEvent.click(screen.getByRole('button', { name: 'Prev Chapter' }));
+      expect(onSelectSection).toHaveBeenLastCalledWith('bukhari', 1, null);
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('How is the Divine Inspiration revealed to you?'),
+        ).toBeTruthy();
+      });
+
+      // Clicking Back to Chapters clears targetHadith and does not re-trigger auto-resolve
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Chapters' }));
+      expect(onSelectSection).toHaveBeenLastCalledWith('bukhari', null, null);
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /Revelation/ })).toBeTruthy();
+      });
+      // Still on section list (auto-resolve guard prevented jumping back into section 1)
+      expect(
+        screen.getByRole('searchbox', { name: 'Search hadith chapters' }),
+      ).toBeTruthy();
+
+      view.unmount();
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: originalScrollIntoView,
+      });
+    }
+  });
 });

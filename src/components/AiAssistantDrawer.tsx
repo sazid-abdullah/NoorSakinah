@@ -15,8 +15,12 @@ export interface AiAssistantDrawerProps {
   open: boolean;
   onClose: () => void;
   onOpenSettings: () => void;
-  onOpenSurah: (surah: number) => void;
-  onOpenHadith: (collection: HadithCollectionId, section: number | null) => void;
+  onOpenSurah: (surah: number, ayah?: number | null) => void;
+  onOpenHadith: (
+    collection: HadithCollectionId,
+    section: number | null,
+    hadithNumber?: number | null,
+  ) => void;
   aiPrefs: AiPrefs;
   fetchImpl?: typeof fetch;
 }
@@ -147,10 +151,14 @@ export function AiAssistantDrawer({
   const handleOpenCitation = (citation: AiCitation) => {
     handleClose();
     if (citation.kind === 'quran') {
-      onOpenSurah(citation.surah);
+      onOpenSurah(citation.surah, citation.ayah ?? null);
       return;
     }
-    onOpenHadith(citation.collectionId, citation.sectionNumber ?? null);
+    onOpenHadith(
+      citation.collectionId,
+      citation.sectionNumber ?? null,
+      citation.hadithNumber ?? null,
+    );
   };
 
   if (!open) {

@@ -49,11 +49,13 @@ export interface AppProps {
   now?: Date;
 }
 
-interface ParsedRoute {
+export interface ParsedRoute {
   tab: TabId;
   surah: number | null;
+  ayah: number | null;
   hadithCollection: HadithCollectionId | null;
   hadithSection: number | null;
+  hadithNumber: number | null;
 }
 
 const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
@@ -104,62 +106,121 @@ const TABS: readonly TabMeta[] = [
   { id: 'settings', labelKey: 'tabSettings', descriptionKey: 'settingsDescription' },
 ];
 
-function parseRouteFromHash(hash: string): ParsedRoute {
+export function parseRouteFromHash(hash: string): ParsedRoute {
   const cleaned = hash.replace(/^#\/?/, '').trim().replace(/\/+$/, '');
-  const [rawTab = '', rawParam = '', rawSubParam = '', ...rest] = cleaned.split('/');
+  const [rawTab = '', rawParam = '', rawSubParam = '', rawThirdParam = '', ...extra] =
+    cleaned.split('/');
   const tabLower = rawTab.toLowerCase();
 
   if (tabLower === 'quran') {
     if (
       rawParam &&
-      rawSubParam === '' &&
-      rest.length === 0 &&
+      rawThirdParam === '' &&
+      extra.length === 0 &&
       /^\d+$/.test(rawParam)
     ) {
       const surah = Number(rawParam);
       if (Number.isInteger(surah) && surah >= 1 && surah <= 114) {
-        return {
-          tab: 'quran',
-          surah,
-          hadithCollection: null,
-          hadithSection: null,
-        };
+        if (rawSubParam === '') {
+          return {
+            tab: 'quran',
+            surah,
+            ayah: null,
+            hadithCollection: null,
+            hadithSection: null,
+            hadithNumber: null,
+          };
+        }
+        if (/^\d+$/.test(rawSubParam)) {
+          const ayah = Number(rawSubParam);
+          if (Number.isInteger(ayah) && ayah >= 1) {
+            return {
+              tab: 'quran',
+              surah,
+              ayah,
+              hadithCollection: null,
+              hadithSection: null,
+              hadithNumber: null,
+            };
+          }
+        }
       }
     }
     return {
       tab: 'quran',
       surah: null,
+      ayah: null,
       hadithCollection: null,
       hadithSection: null,
+      hadithNumber: null,
     };
   }
 
   if (tabLower === 'hadith') {
     const candidateCollection = rawParam.toLowerCase();
     if (candidateCollection && isValidHadithCollectionId(candidateCollection)) {
-      if (rawSubParam && rest.length === 0 && /^\d+$/.test(rawSubParam)) {
-        const section = Number(rawSubParam);
-        if (Number.isInteger(section) && section >= 0) {
+      if (
+        rawSubParam.toLowerCase() === 'h' &&
+        rawThirdParam &&
+        extra.length === 0 &&
+        /^\d+$/.test(rawThirdParam)
+      ) {
+        const hadithNumber = Number(rawThirdParam);
+        if (Number.isInteger(hadithNumber) && hadithNumber >= 1) {
           return {
             tab: 'hadith',
             surah: null,
+            ayah: null,
             hadithCollection: candidateCollection,
-            hadithSection: section,
+            hadithSection: null,
+            hadithNumber,
           };
+        }
+      }
+      if (rawSubParam && extra.length === 0 && /^\d+$/.test(rawSubParam)) {
+        const section = Number(rawSubParam);
+        if (Number.isInteger(section) && section >= 0) {
+          if (rawThirdParam === '') {
+            return {
+              tab: 'hadith',
+              surah: null,
+              ayah: null,
+              hadithCollection: candidateCollection,
+              hadithSection: section,
+              hadithNumber: null,
+            };
+          }
+          if (/^\d+$/.test(rawThirdParam)) {
+            const hadithNumber = Number(rawThirdParam);
+            if (Number.isInteger(hadithNumber) && hadithNumber >= 1) {
+              return {
+                tab: 'hadith',
+                surah: null,
+                ayah: null,
+                hadithCollection: candidateCollection,
+                hadithSection: section,
+                hadithNumber,
+              };
+            }
+          }
         }
       }
       return {
         tab: 'hadith',
         surah: null,
+        ayah: null,
         hadithCollection: candidateCollection,
         hadithSection: null,
+        hadithNumber: null,
       };
     }
     return {
       tab: 'hadith',
       surah: null,
+      ayah: null,
       hadithCollection: null,
       hadithSection: null,
+      hadithNumber: null,
     };
   }
 
@@ -167,16 +228,20 @@ function parseRouteFromHash(hash: string): ParsedRoute {
     return {
       tab: tabLower as TabId,
       surah: null,
+      ayah: null,
       hadithCollection: null,
       hadithSection: null,
+      hadithNumber: null,
     };
   }
 
   return {
     tab: 'today',
     surah: null,
+    ayah: null,
     hadithCollection: null,
     hadithSection: null,
+    hadithNumber: null,
   };
 }
 
@@ -396,27 +461,43 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     setRoute({
       tab,
       surah: null,
+      ayah: null,
       hadithCollection: null,
       hadithSection: null,
+      hadithNumber: null,
     });
     setTafsirTarget(null);
   }, []);
 
-  const handleSelectSurah = useCallback((surah: number | null) => {
-    const nextHash = surah !== null ? `#/quran/${surah}` : '#/quran';
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-    }
-    setRoute({
-      tab: 'quran',
-      surah,
-      hadithCollection: null,
-      hadithSection: null,
-    });
-    if (surah === null) {
-      setTafsirTarget(null);
-    }
-  }, []);
+  const handleSelectSurah = useCallback(
+    (surah: number | null, ayah: number | null = null) => {
+      const validAyah =
+        surah !== null && ayah !== null && Number.isInteger(ayah) && ayah >= 1
+          ? ayah
+          : null;
+      const nextHash =
+        surah !== null
+          ? validAyah !== null
+            ? `#/quran/${surah}/${validAyah}`
+            : `#/quran/${surah}`
+          : '#/quran';
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
+      setRoute({
+        tab: 'quran',
+        surah,
+        ayah: validAyah,
+        hadithCollection: null,
+        hadithSection: null,
+        hadithNumber: null,
+      });
+      if (surah === null) {
+        setTafsirTarget(null);
+      }
+    },
+    [],
+  );
 
   const handleSelectHadithCollection = useCallback(
     (collection: HadithCollectionId | null) => {
@@ -427,25 +508,43 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       setRoute({
         tab: 'hadith',
         surah: null,
+        ayah: null,
         hadithCollection: collection,
         hadithSection: null,
+        hadithNumber: null,
       });
     },
     [],
   );
 
   const handleSelectHadithSection = useCallback(
-    (collection: HadithCollectionId, section: number | null) => {
+    (
+      collection: HadithCollectionId,
+      section: number | null,
+      hadithNumber: number | null = null,
+    ) => {
+      const validHadith =
+        hadithNumber !== null && Number.isInteger(hadithNumber) && hadithNumber >= 1
+          ? hadithNumber
+          : null;
       const nextHash =
-        section !== null ? `#/hadith/${collection}/${section}` : `#/hadith/${collection}`;
+        section !== null
+          ? validHadith !== null
+            ? `#/hadith/${collection}/${section}/${validHadith}`
+            : `#/hadith/${collection}/${section}`
+          : validHadith !== null
+            ? `#/hadith/${collection}/h/${validHadith}`
+            : `#/hadith/${collection}`;
       if (window.location.hash !== nextHash) {
         window.location.hash = nextHash;
       }
       setRoute({
         tab: 'hadith',
         surah: null,
+        ayah: null,
         hadithCollection: collection,
         hadithSection: section,
+        hadithNumber: validHadith,
       });
     },
     [],
@@ -709,6 +808,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
           {activeTab === 'quran' && (
             <QuranView
               selectedSurah={selectedSurah}
+              targetAyah={route.ayah}
               onSelectSurah={handleSelectSurah}
               onOpenTafsir={handleOpenTafsir}
               fetchImpl={fetchImpl}
@@ -719,6 +819,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
             <HadithView
               selectedCollection={selectedHadithCollection}
               selectedSection={selectedHadithSection}
+              targetHadith={route.hadithNumber}
               onSelectCollection={handleSelectHadithCollection}
               onSelectSection={handleSelectHadithSection}
               fetchImpl={fetchImpl}
@@ -1146,13 +1247,13 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
           setAiOpen(false);
           navigateToTab('settings');
         }}
-        onOpenSurah={(surah) => {
+        onOpenSurah={(surah, ayah) => {
           setAiOpen(false);
-          handleSelectSurah(surah);
+          handleSelectSurah(surah, ayah ?? null);
         }}
-        onOpenHadith={(col, sec) => {
+        onOpenHadith={(col, sec, hadithNum) => {
           setAiOpen(false);
-          handleSelectHadithSection(col, sec);
+          handleSelectHadithSection(col, sec, hadithNum ?? null);
         }}
         aiPrefs={aiPrefs}
         fetchImpl={fetchImpl}

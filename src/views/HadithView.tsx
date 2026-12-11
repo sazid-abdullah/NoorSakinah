@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n/translations';
 import {
   fetchHadithSection,
@@ -19,8 +19,13 @@ import { usePreferences } from '../store/preferences';
 export interface HadithViewProps {
   selectedCollection?: HadithCollectionId | null;
   selectedSection?: number | null;
+  targetHadith?: number | null;
   onSelectCollection?: (collection: HadithCollectionId | null) => void;
-  onSelectSection?: (collection: HadithCollectionId, section: number | null) => void;
+  onSelectSection?: (
+    collection: HadithCollectionId,
+    section: number | null,
+    hadithNumber?: number | null,
+  ) => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -44,6 +49,7 @@ function formatReferenceText(
 export function HadithView({
   selectedCollection,
   selectedSection,
+  targetHadith = null,
   onSelectCollection,
   onSelectSection,
   fetchImpl,
@@ -82,19 +88,25 @@ export function HadithView({
   );
 
   const selectSection = useCallback(
-    (collection: HadithCollectionId, section: number | null) => {
+    (
+      collection: HadithCollectionId,
+      section: number | null,
+      hadithNumber?: number | null,
+    ) => {
       if (!isCollectionControlled) {
         setInternalCollection(collection);
       }
       if (!isSectionControlled) {
         setInternalSection(section);
       }
-      onSelectSection?.(collection, section);
+      onSelectSection?.(collection, section, hadithNumber);
     },
     [isCollectionControlled, isSectionControlled, onSelectSection],
   );
 
   const [sections, setSections] = useState<HadithSectionMeta[]>([]);
+  const [sectionsCollection, setSectionsCollection] =
+    useState<HadithCollectionId | null>(null);
   const [sectionsLoading, setSectionsLoading] = useState<boolean>(false);
   const [sectionsError, setSectionsError] = useState<boolean>(false);
   const [sectionsFromCache, setSectionsFromCache] = useState<boolean>(false);
@@ -107,6 +119,9 @@ export function HadithView({
   const [sectionFromCache, setSectionFromCache] = useState<boolean>(false);
   const [sectionRetryTick, setSectionRetryTick] = useState<number>(0);
   const [hadithSearchQuery, setHadithSearchQuery] = useState<string>('');
+  const autoResolvedKeyRef = useRef<string | null>(null);
+  const hadithListRef = useRef<HTMLOListElement | null>(null);
+  const lastScrolledHadithKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     setSectionSearchQuery('');
@@ -119,6 +134,7 @@ export function HadithView({
   useEffect(() => {
     if (activeCollection === null) {
       setSections([]);
+      setSectionsCollection(null);
       setSectionsLoading(false);
       setSectionsError(false);
       setSectionsFromCache(false);
@@ -134,6 +150,7 @@ export function HadithView({
       .then((result) => {
         if (!cancelled) {
           setSections(result.data);
+          setSectionsCollection(activeCollection);
           setSectionsFromCache(result.fromCache);
           setSectionsLoading(false);
         }
@@ -149,6 +166,45 @@ export function HadithView({
       cancelled = true;
     };
   }, [activeCollection, fetchImpl, sectionsRetryTick]);
+
+  useEffect(() => {
+    if (activeCollection === null || targetHadith == null) {
+      autoResolvedKeyRef.current = null;
+      return;
+    }
+    if (
+      activeSection !== null ||
+      sectionsLoading ||
+      sectionsError ||
+      sectionsCollection !== activeCollection
+    ) {
+      return;
+    }
+    const resolveKey = `${activeCollection}:${targetHadith}`;
+    if (autoResolvedKeyRef.current === resolveKey) {
+      return;
+    }
+    const matched = sections.find(
+      (sec) =>
+        sec.hadithFirst !== undefined &&
+        sec.hadithLast !== undefined &&
+        targetHadith >= sec.hadithFirst &&
+        targetHadith <= sec.hadithLast,
+    );
+    if (matched) {
+      autoResolvedKeyRef.current = resolveKey;
+      selectSection(activeCollection, matched.number, targetHadith);
+    }
+  }, [
+    activeCollection,
+    activeSection,
+    targetHadith,
+    sections,
+    sectionsLoading,
+    sectionsError,
+    sectionsCollection,
+    selectSection,
+  ]);
 
   useEffect(() => {
     if (activeCollection === null || activeSection === null) {
@@ -183,6 +239,40 @@ export function HadithView({
       cancelled = true;
     };
   }, [activeCollection, activeSection, prefs.lang, fetchImpl, sectionRetryTick]);
+
+  useEffect(() => {
+    if (activeCollection === null || activeSection === null || targetHadith == null) {
+      lastScrolledHadithKeyRef.current = null;
+      return;
+    }
+    if (sectionLoading || sectionError || !sectionData) {
+      return;
+    }
+    if (
+      sectionData.collectionId !== activeCollection ||
+      sectionData.sectionNumber !== activeSection
+    ) {
+      return;
+    }
+    const scrollKey = `${activeCollection}:${activeSection}:${targetHadith}`;
+    if (lastScrolledHadithKeyRef.current === scrollKey) {
+      return;
+    }
+    const el = hadithListRef.current?.querySelector<HTMLElement>(
+      `li[data-hadith-number="${targetHadith}"]`,
+    );
+    if (el) {
+      lastScrolledHadithKeyRef.current = scrollKey;
+      el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }
+  }, [
+    activeCollection,
+    activeSection,
+    targetHadith,
+    sectionLoading,
+    sectionError,
+    sectionData,
+  ]);
 
   const filteredSections = useMemo(() => {
     const query = sectionSearchQuery.trim().toLowerCase();
@@ -254,7 +344,7 @@ export function HadithView({
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => selectSection(activeCollection, null)}
+            onClick={() => selectSection(activeCollection, null, null)}
           >
             {t(prefs.lang, 'hadithBackToSections')}
           </button>
@@ -271,7 +361,7 @@ export function HadithView({
               disabled={!prevSection}
               onClick={() => {
                 if (prevSection) {
-                  selectSection(activeCollection, prevSection.number);
+                  selectSection(activeCollection, prevSection.number, null);
                 }
               }}
             >
@@ -283,7 +373,7 @@ export function HadithView({
               disabled={!nextSection}
               onClick={() => {
                 if (nextSection) {
-                  selectSection(activeCollection, nextSection.number);
+                  selectSection(activeCollection, nextSection.number, null);
                 }
               }}
             >
@@ -341,7 +431,7 @@ export function HadithView({
         )}
 
         {!sectionLoading && !sectionError && filteredHadiths.length > 0 && (
-          <ol className="hadith-list">
+          <ol className="hadith-list" ref={hadithListRef}>
             {filteredHadiths.map((item, idx) => {
               const referenceText = formatReferenceText(item.reference, prefs.lang);
               const hadithKey = buildHadithBookmarkKey(
@@ -349,11 +439,15 @@ export function HadithView({
                 item.hadithNumber,
               );
               const bookmarked = isHadithBookmarked(hadithKey);
+              const isHighlighted =
+                targetHadith != null && item.hadithNumber === targetHadith;
 
               return (
                 <li
                   key={`${item.hadithNumber}-${item.arabicNumber}-${idx}`}
                   className="hadith-card"
+                  data-hadith-number={item.hadithNumber}
+                  data-highlighted={isHighlighted ? 'true' : undefined}
                 >
                   <div className="hadith-card-header">
                     <span className="hadith-number-badge">
@@ -516,7 +610,7 @@ export function HadithView({
                   <button
                     type="button"
                     className="hadith-section-btn"
-                    onClick={() => selectSection(activeCollection, sec.number)}
+                    onClick={() => selectSection(activeCollection, sec.number, null)}
                   >
                     <span className="hadith-section-number">{sec.number}</span>
                     <span className="hadith-section-info">

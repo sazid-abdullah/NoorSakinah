@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n/translations';
 import {
   fetchSurahList,
@@ -12,6 +12,7 @@ import { usePreferences } from '../store/preferences';
 
 export interface QuranViewProps {
   selectedSurah?: number | null;
+  targetAyah?: number | null;
   onSelectSurah?: (surah: number | null) => void;
   onOpenTafsir?: (
     surah: number,
@@ -24,6 +25,7 @@ export interface QuranViewProps {
 
 export function QuranView({
   selectedSurah,
+  targetAyah = null,
   onSelectSurah,
   onOpenTafsir,
   fetchImpl,
@@ -58,6 +60,8 @@ export function QuranView({
   const [versesError, setVersesError] = useState<boolean>(false);
   const [versesFromCache, setVersesFromCache] = useState<boolean>(false);
   const [versesRetryTick, setVersesRetryTick] = useState<number>(0);
+  const ayahListRef = useRef<HTMLOListElement | null>(null);
+  const lastScrolledAyahKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,6 +120,30 @@ export function QuranView({
       cancelled = true;
     };
   }, [activeSurah, prefs.arabicScript, prefs.lang, fetchImpl, versesRetryTick]);
+
+  useEffect(() => {
+    if (activeSurah === null || targetAyah == null) {
+      lastScrolledAyahKeyRef.current = null;
+      return;
+    }
+    if (versesLoading || versesError || verses.length === 0) {
+      return;
+    }
+    const scrollKey = `${activeSurah}:${targetAyah}`;
+    if (lastScrolledAyahKeyRef.current === scrollKey) {
+      return;
+    }
+    if (!verses.some((v) => v.surah === activeSurah && v.ayah === targetAyah)) {
+      return;
+    }
+    const el = ayahListRef.current?.querySelector<HTMLElement>(
+      `li[data-ayah="${targetAyah}"]`,
+    );
+    if (el) {
+      lastScrolledAyahKeyRef.current = scrollKey;
+      el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeSurah, targetAyah, versesLoading, versesError, verses]);
 
   const filteredSurahs = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -238,18 +266,25 @@ export function QuranView({
         )}
 
         {!versesLoading && !versesError && (
-          <ol className="ayah-list">
+          <ol className="ayah-list" ref={ayahListRef}>
             {verses.map((ayah) => {
               const bookmarked = isBookmarked(ayah.verseKey);
               const isActive = isActiveAyah(ayah.surah, ayah.ayah);
+              const isHighlighted = targetAyah != null && ayah.ayah === targetAyah;
               const isPlayingOrLoading =
                 isActive && (status === 'playing' || status === 'loading');
 
               return (
                 <li
                   key={ayah.verseKey}
-                  className={isActive ? 'ayah-card ayah-card-active' : 'ayah-card'}
+                  className={
+                    isActive || isHighlighted
+                      ? 'ayah-card ayah-card-active'
+                      : 'ayah-card'
+                  }
+                  data-ayah={ayah.ayah}
                   data-active={isActive ? 'true' : undefined}
+                  data-highlighted={isHighlighted ? 'true' : undefined}
                 >
                   <div className="ayah-card-header">
                     <span className="ayah-verse-key">{ayah.verseKey}</span>

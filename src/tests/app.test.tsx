@@ -12,7 +12,7 @@ import { AuthSyncProvider } from '../store/authSync';
 import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
 import { WorshipTrackerProvider } from '../store/worshipTracker';
-import App from '../App';
+import App, { parseRouteFromHash } from '../App';
 
 interface MockSyncController {
   adapter: CloudSyncAdapter;
@@ -437,5 +437,64 @@ describe('App', () => {
     await waitFor(() => {
       expect(controller.signOutMock).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('parses deep-linked Quran ayah and Hadith item hashes safely', () => {
+    expect(parseRouteFromHash('#/quran/2/153')).toEqual({
+      tab: 'quran',
+      surah: 2,
+      ayah: 153,
+      hadithCollection: null,
+      hadithSection: null,
+      hadithNumber: null,
+    });
+
+    expect(parseRouteFromHash('#/hadith/bukhari/1/5')).toEqual({
+      tab: 'hadith',
+      surah: null,
+      ayah: null,
+      hadithCollection: 'bukhari',
+      hadithSection: 1,
+      hadithNumber: 5,
+    });
+
+    expect(parseRouteFromHash('#/hadith/bukhari/h/5')).toEqual({
+      tab: 'hadith',
+      surah: null,
+      ayah: null,
+      hadithCollection: 'bukhari',
+      hadithSection: null,
+      hadithNumber: 5,
+    });
+
+    expect(parseRouteFromHash('#/quran/2/0')).toEqual({
+      tab: 'quran',
+      surah: null,
+      ayah: null,
+      hadithCollection: null,
+      hadithSection: null,
+      hadithNumber: null,
+    });
+
+    expect(parseRouteFromHash('#/hadith/bukhari/h/0')).toEqual({
+      tab: 'hadith',
+      surah: null,
+      ayah: null,
+      hadithCollection: 'bukhari',
+      hadithSection: null,
+      hadithNumber: null,
+    });
+  });
+
+  it('auto-resolves #/hadith/bukhari/h/1 to section 1 and highlights hadith #1', async () => {
+    window.location.hash = '#/hadith/bukhari/h/1';
+    renderApp();
+
+    await waitFor(() => {
+      expect(screen.getByText('Actions are judged by intentions.')).toBeTruthy();
+    });
+    expect(window.location.hash).toBe('#/hadith/bukhari/1/1');
+    const item = document.querySelector('li[data-hadith-number="1"]');
+    expect(item?.getAttribute('data-highlighted')).toBe('true');
   });
 });
