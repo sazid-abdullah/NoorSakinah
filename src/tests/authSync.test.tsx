@@ -1,6 +1,72 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const firebaseMocks = vi.hoisted(() => {
+  const credentialMock = vi.fn((idToken: string) => ({
+    providerId: 'google.com',
+    idToken,
+  }));
+  class MockGoogleAuthProvider {
+    static credential = credentialMock;
+  }
+  return {
+    getAppsMock: vi.fn(() => []),
+    getAppMock: vi.fn(() => ({ name: '[DEFAULT]' })),
+    initializeAppMock: vi.fn(() => ({ name: '[DEFAULT]' })),
+    getAuthMock: vi.fn(() => ({ currentUser: null })),
+    getFirestoreMock: vi.fn(() => ({})),
+    signInWithPopupMock: vi.fn(async () => ({})),
+    signInWithRedirectMock: vi.fn(async () => {}),
+    signInWithCredentialMock: vi.fn(async () => ({})),
+    signOutMock: vi.fn(async () => {}),
+    getRedirectResultMock: vi.fn(async () => null),
+    onAuthStateChangedMock: vi.fn(() => () => {}),
+    credentialMock,
+    MockGoogleAuthProvider,
+    socialLoginInitializeMock: vi.fn(async () => {}),
+    socialLoginLoginMock: vi.fn<
+      (...args: unknown[]) => Promise<{ provider: 'google'; result: { idToken?: string | null; responseType?: string } }>
+    >(async () => ({
+      provider: 'google',
+      result: { idToken: 'mock-google-id-token', responseType: 'online' },
+    })),
+    socialLoginLogoutMock: vi.fn(async () => {}),
+  };
+});
+
+vi.mock('firebase/app', () => ({
+  getApps: firebaseMocks.getAppsMock,
+  getApp: firebaseMocks.getAppMock,
+  initializeApp: firebaseMocks.initializeAppMock,
+}));
+
+vi.mock('firebase/auth', () => ({
+  getAuth: firebaseMocks.getAuthMock,
+  GoogleAuthProvider: firebaseMocks.MockGoogleAuthProvider,
+  signInWithPopup: firebaseMocks.signInWithPopupMock,
+  signInWithRedirect: firebaseMocks.signInWithRedirectMock,
+  signInWithCredential: firebaseMocks.signInWithCredentialMock,
+  signOut: firebaseMocks.signOutMock,
+  getRedirectResult: firebaseMocks.getRedirectResultMock,
+  onAuthStateChanged: firebaseMocks.onAuthStateChangedMock,
+}));
+
+vi.mock('firebase/firestore/lite', () => ({
+  getFirestore: firebaseMocks.getFirestoreMock,
+  doc: vi.fn(),
+  getDoc: vi.fn(),
+  setDoc: vi.fn(),
+}));
+
+vi.mock('@capgo/capacitor-social-login', () => ({
+  SocialLogin: {
+    initialize: firebaseMocks.socialLoginInitializeMock,
+    login: firebaseMocks.socialLoginLoginMock,
+    logout: firebaseMocks.socialLoginLogoutMock,
+  },
+}));
+
 import {
   createFirebaseSyncAdapter,
   isCapacitorNativeWebView,
@@ -227,6 +293,127 @@ describe('firebaseSync config & unconfigured adapter', () => {
         Capacitor: { isNativePlatform: () => true },
       } as unknown as Window),
     ).toBe(true);
+  });
+});
+
+describe('firebaseSync native Google Credential Manager & web auth flows', () => {
+  const baseEnv = {
+    VITE_FIREBASE_API_KEY: 'key',
+    VITE_FIREBASE_AUTH_DOMAIN: 'app.firebaseapp.com',
+    VITE_FIREBASE_PROJECT_ID: 'proj',
+    VITE_FIREBASE_APP_ID: '1:123:web:abc',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    firebaseMocks.socialLoginLoginMock.mockResolvedValue({
+      provider: 'google',
+      result: { idToken: 'mock-google-id-token', responseType: 'online' },
+    });
+    firebaseMocks.socialLoginLogoutMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    delete (window as Window & { Capacitor?: unknown }).Capacitor;
+  });
+
+  it('uses SocialLogin + signInWithCredential on Capacitor native and initializes SocialLogin only once', async () => {
+    (window as Window & { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor = {
+      isNativePlatform: () => true,
+    };
+
+    const adapter = createFirebaseSyncAdapter({
+      ...baseEnv,
+      VITE_GOOGLE_WEB_CLIENT_ID: 'web-client-123.apps.googleusercontent.com',
+    });
+
+    await adapter.signInWithGoogle();
+    await adapter.signInWithGoogle();
+
+    expect(firebaseMocks.socialLoginInitializeMock).toHaveBeenCalledTimes(1);
+    expect(firebaseMocks.socialLoginInitializeMock).toHaveBeenCalledWith({
+      google: {
+        webClientId: 'web-client-123.apps.googleusercontent.com',
+        mode: 'online',
+      },
+    });
+    expect(firebaseMocks.socialLoginLoginMock).toHaveBeenCalledTimes(2);
+    expect(firebaseMocks.socialLoginLoginMock).toHaveBeenCalledWith({
+      provider: 'google',
+      options: {
+        scopes: ['email', 'profile'],
+      },
+    });
+    expect(firebaseMocks.credentialMock).toHaveBeenCalledWith('mock-google-id-token');
+    expect(firebaseMocks.signInWithCredentialMock).toHaveBeenCalledTimes(2);
+    expect(firebaseMocks.signInWithRedirectMock).not.toHaveBeenCalled();
+    expect(firebaseMocks.signInWithPopupMock).not.toHaveBeenCalled();
+  });
+
+  it('throws a clear user-visible error on native when VITE_GOOGLE_WEB_CLIENT_ID is missing', async () => {
+    (window as Window & { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor = {
+      isNativePlatform: () => true,
+    };
+
+    const adapter = createFirebaseSyncAdapter(baseEnv);
+
+    await expect(adapter.signInWithGoogle()).rejects.toThrow(
+      'Google Sign-In on Android requires VITE_GOOGLE_WEB_CLIENT_ID to be configured.',
+    );
+    expect(firebaseMocks.socialLoginInitializeMock).not.toHaveBeenCalled();
+    expect(firebaseMocks.signInWithRedirectMock).not.toHaveBeenCalled();
+    expect(firebaseMocks.signInWithCredentialMock).not.toHaveBeenCalled();
+  });
+
+  it('throws a clear user-visible error on native when SocialLogin returns no idToken', async () => {
+    (window as Window & { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor = {
+      isNativePlatform: () => true,
+    };
+    firebaseMocks.socialLoginLoginMock.mockResolvedValueOnce({
+      provider: 'google',
+      result: { idToken: null, responseType: 'online' },
+    });
+
+    const adapter = createFirebaseSyncAdapter({
+      ...baseEnv,
+      VITE_GOOGLE_WEB_CLIENT_ID: 'web-client-123.apps.googleusercontent.com',
+    });
+
+    await expect(adapter.signInWithGoogle()).rejects.toThrow(
+      'Google Sign-In did not return an ID token.',
+    );
+    expect(firebaseMocks.signInWithCredentialMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps web signInWithPopup unchanged when not running on Capacitor native', async () => {
+    const adapter = createFirebaseSyncAdapter(baseEnv);
+
+    await adapter.signInWithGoogle();
+
+    expect(firebaseMocks.signInWithPopupMock).toHaveBeenCalledTimes(1);
+    expect(firebaseMocks.socialLoginInitializeMock).not.toHaveBeenCalled();
+    expect(firebaseMocks.socialLoginLoginMock).not.toHaveBeenCalled();
+    expect(firebaseMocks.signInWithRedirectMock).not.toHaveBeenCalled();
+  });
+
+  it('signs out of Firebase and safely attempts SocialLogin.logout on native without throwing if logout fails', async () => {
+    (window as Window & { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor = {
+      isNativePlatform: () => true,
+    };
+    firebaseMocks.socialLoginLogoutMock.mockRejectedValueOnce(
+      new Error('Native logout failed'),
+    );
+
+    const adapter = createFirebaseSyncAdapter({
+      ...baseEnv,
+      VITE_GOOGLE_WEB_CLIENT_ID: 'web-client-123.apps.googleusercontent.com',
+    });
+
+    await expect(adapter.signOut()).resolves.toBeUndefined();
+    expect(firebaseMocks.signOutMock).toHaveBeenCalledTimes(1);
+    expect(firebaseMocks.socialLoginLogoutMock).toHaveBeenCalledWith({
+      provider: 'google',
+    });
   });
 });
 

@@ -136,7 +136,39 @@ export function createFirebaseSyncAdapter(
   }
 
   let runtimePromise: Promise<FirebaseRuntime> | null = null;
+  let socialLoginInitPromise: Promise<
+    typeof import('@capgo/capacitor-social-login')
+  > | null = null;
   let redirectChecked = false;
+
+  const ensureNativeGoogleLogin = (): Promise<
+    typeof import('@capgo/capacitor-social-login')
+  > => {
+    const googleWebClientId = readEnvString(env, 'VITE_GOOGLE_WEB_CLIENT_ID');
+    if (!googleWebClientId) {
+      return Promise.reject(
+        new Error(
+          'Google Sign-In on Android requires VITE_GOOGLE_WEB_CLIENT_ID to be configured.',
+        ),
+      );
+    }
+    if (!socialLoginInitPromise) {
+      socialLoginInitPromise = (async () => {
+        const mod = await import('@capgo/capacitor-social-login');
+        await mod.SocialLogin.initialize({
+          google: {
+            webClientId: googleWebClientId,
+            mode: 'online',
+          },
+        });
+        return mod;
+      })().catch((err: unknown) => {
+        socialLoginInitPromise = null;
+        throw err;
+      });
+    }
+    return socialLoginInitPromise;
+  };
 
   const loadFirebaseRuntime = (): Promise<FirebaseRuntime> => {
     if (!runtimePromise) {
@@ -173,7 +205,7 @@ export function createFirebaseSyncAdapter(
           if (disposed) {
             return;
           }
-          if (!redirectChecked) {
+          if (!redirectChecked && !isCapacitorNativeWebView()) {
             redirectChecked = true;
             void authMod.getRedirectResult(auth).catch(() => {});
           }
@@ -210,17 +242,41 @@ export function createFirebaseSyncAdapter(
 
     async signInWithGoogle() {
       const { auth, authMod } = await loadFirebaseRuntime();
-      const provider = new authMod.GoogleAuthProvider();
       if (isCapacitorNativeWebView()) {
-        await authMod.signInWithRedirect(auth, provider);
+        const { SocialLogin } = await ensureNativeGoogleLogin();
+        const loginResponse = await SocialLogin.login({
+          provider: 'google',
+          options: {
+            scopes: ['email', 'profile'],
+          },
+        });
+        const result = loginResponse?.result;
+        const idToken =
+          result && 'idToken' in result && typeof result.idToken === 'string'
+            ? result.idToken.trim()
+            : '';
+        if (!idToken) {
+          throw new Error('Google Sign-In did not return an ID token.');
+        }
+        const credential = authMod.GoogleAuthProvider.credential(idToken);
+        await authMod.signInWithCredential(auth, credential);
         return;
       }
+      const provider = new authMod.GoogleAuthProvider();
       await authMod.signInWithPopup(auth, provider);
     },
 
     async signOut() {
       const { auth, authMod } = await loadFirebaseRuntime();
       await authMod.signOut(auth);
+      if (isCapacitorNativeWebView()) {
+        try {
+          const { SocialLogin } = await import('@capgo/capacitor-social-login');
+          await SocialLogin.logout({ provider: 'google' });
+        } catch {
+          // Ignore native logout failures so Firebase sign-out always completes cleanly.
+        }
+      }
     },
 
     async loadProgress(uid: string) {
