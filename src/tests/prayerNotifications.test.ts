@@ -319,10 +319,17 @@ describe('createPrayerNotificationBridge', () => {
           id: PRAYER_NOTIF_ID_MIN,
           channelId: PRAYER_NOTIF_CHANNEL_ID,
           title: 'Isha in 5 min',
-          isExactNotification: false,
+          schedule: {
+            at: new Date(2026, 10, 30, 18, 49, 0),
+            allowWhileIdle: true,
+          },
         }),
       ],
     });
+    const scheduledPayload = vi.mocked(plugin.schedule).mock.calls[0]?.[0];
+    expect(scheduledPayload?.notifications[0]).not.toHaveProperty(
+      'isExactNotification',
+    );
   });
 
   it('cancels existing notifications without prompting when disabled or permission is denied', async () => {

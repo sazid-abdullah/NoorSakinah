@@ -316,7 +316,6 @@ export interface LocalNotificationsPluginLike {
       body: string;
       channelId?: string;
       schedule?: { at?: Date; allowWhileIdle?: boolean };
-      isExactNotification?: boolean;
     }>;
   }) => Promise<unknown>;
 }
@@ -589,7 +588,6 @@ export function createPrayerNotificationBridge(
                 at: item.fireAt,
                 allowWhileIdle: true,
               },
-              isExactNotification: false,
             })),
           });
         }
