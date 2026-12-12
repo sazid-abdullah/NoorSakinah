@@ -437,4 +437,37 @@ describe('createPrayerNotificationBridge', () => {
 
     expect(await hangingCheckBridge.checkPermission()).toBe('unsupported');
   });
+
+  it('does not hang or invoke then() when Capacitor LocalNotifications is a registerPlugin-style Proxy', async () => {
+    const thenSpy = vi.fn(() => new Promise(() => {}));
+    const basePlugin = createMockPlugin({
+      checkPermissions: vi.fn(async () => ({ display: 'granted' })),
+      requestPermissions: vi.fn(async () => ({ display: 'granted' })),
+    });
+    const capacitorProxy = new Proxy(basePlugin, {
+      get(target, prop, receiver) {
+        if (prop === 'then') {
+          return thenSpy;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    vi.doMock('@capacitor/local-notifications', () => ({
+      LocalNotifications: capacitorProxy,
+    }));
+
+    try {
+      const bridge = createPrayerNotificationBridge({
+        isNative: () => true,
+        permissionTimeoutMs: 200,
+      });
+
+      expect(await bridge.checkPermission()).toBe('granted');
+      expect(await bridge.requestPermission()).toBe('granted');
+      expect(thenSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('@capacitor/local-notifications');
+    }
+  });
 });

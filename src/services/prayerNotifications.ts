@@ -344,6 +344,9 @@ export interface CreatePrayerNotificationBridgeOptions {
 }
 
 const DEFAULT_PERMISSION_TIMEOUT_MS = 4000;
+const DEFAULT_PROMPT_TIMEOUT_MS = 15000;
+
+type NativePluginBox = { plugin: LocalNotificationsPluginLike };
 
 function withTimeout<T>(
   promise: Promise<T>,
@@ -378,11 +381,13 @@ function getGlobalNativePlugin(): LocalNotificationsPluginLike | undefined {
   ).Capacitor?.Plugins?.LocalNotifications;
 }
 
-async function defaultLoadNativePlugin(): Promise<LocalNotificationsPluginLike> {
+async function defaultLoadNativePluginBox(): Promise<NativePluginBox> {
   try {
     const mod = await import('@capacitor/local-notifications');
     if (mod?.LocalNotifications) {
-      return mod.LocalNotifications as unknown as LocalNotificationsPluginLike;
+      return {
+        plugin: mod.LocalNotifications as unknown as LocalNotificationsPluginLike,
+      };
     }
   } catch {
     // Fall back to Capacitor's global plugin registry if dynamic import fails in WebView.
@@ -390,7 +395,7 @@ async function defaultLoadNativePlugin(): Promise<LocalNotificationsPluginLike> 
 
   const fallback = getGlobalNativePlugin();
   if (fallback) {
-    return fallback;
+    return { plugin: fallback };
   }
 
   throw new Error('LocalNotifications plugin is unavailable');
@@ -435,26 +440,31 @@ export function createPrayerNotificationBridge(
   options: CreatePrayerNotificationBridgeOptions = {},
 ): PrayerNotificationBridge {
   const isNative = options.isNative ?? (() => isCapacitorNativeWebView());
-  const loadNativePlugin = options.loadNativePlugin ?? defaultLoadNativePlugin;
-  const permissionTimeoutMs =
+  const customLoadNativePlugin = options.loadNativePlugin;
+  const loadNativePluginBox: () => Promise<NativePluginBox> =
+    customLoadNativePlugin
+      ? async () => ({ plugin: await customLoadNativePlugin() })
+      : defaultLoadNativePluginBox;
+  const explicitTimeoutMs =
     typeof options.permissionTimeoutMs === 'number' &&
     Number.isFinite(options.permissionTimeoutMs) &&
     options.permissionTimeoutMs > 0
       ? options.permissionTimeoutMs
-      : DEFAULT_PERMISSION_TIMEOUT_MS;
+      : undefined;
+  const permissionTimeoutMs = explicitTimeoutMs ?? DEFAULT_PERMISSION_TIMEOUT_MS;
+  const promptTimeoutMs = explicitTimeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS;
 
-  let pluginPromise: Promise<LocalNotificationsPluginLike | null> | null = null;
+  let pluginPromise: Promise<NativePluginBox | null> | null = null;
 
-  const getNativePlugin =
-    async (): Promise<LocalNotificationsPluginLike | null> => {
-      if (!pluginPromise) {
-        pluginPromise = loadNativePlugin().catch(() => {
-          pluginPromise = null;
-          return null;
-        });
-      }
-      return pluginPromise;
-    };
+  const getNativePlugin = (): Promise<NativePluginBox | null> => {
+    if (!pluginPromise) {
+      pluginPromise = loadNativePluginBox().catch(() => {
+        pluginPromise = null;
+        return null;
+      });
+    }
+    return pluginPromise;
+  };
 
   return {
     isSupported() {
@@ -466,12 +476,12 @@ export function createPrayerNotificationBridge(
         return 'unsupported';
       }
       try {
-        const plugin = await getNativePlugin();
-        if (!plugin) {
+        const box = await withTimeout(getNativePlugin(), permissionTimeoutMs);
+        if (!box) {
           return 'unsupported';
         }
         const status = await withTimeout(
-          plugin.checkPermissions(),
+          box.plugin.checkPermissions(),
           permissionTimeoutMs,
         );
         return mapPermissionState(status?.display);
@@ -485,20 +495,20 @@ export function createPrayerNotificationBridge(
         return 'unsupported';
       }
       try {
-        const plugin = await getNativePlugin();
-        if (!plugin) {
+        const box = await withTimeout(getNativePlugin(), permissionTimeoutMs);
+        if (!box) {
           return 'unsupported';
         }
         const existing = await withTimeout(
-          plugin.checkPermissions(),
+          box.plugin.checkPermissions(),
           permissionTimeoutMs,
         );
         if (mapPermissionState(existing?.display) === 'granted') {
           return 'granted';
         }
         const status = await withTimeout(
-          plugin.requestPermissions(),
-          permissionTimeoutMs,
+          box.plugin.requestPermissions(),
+          promptTimeoutMs,
         );
         return mapPermissionState(status?.display);
       } catch {
@@ -511,11 +521,11 @@ export function createPrayerNotificationBridge(
         return;
       }
       try {
-        const plugin = await getNativePlugin();
-        if (!plugin) {
+        const box = await getNativePlugin();
+        if (!box) {
           return;
         }
-        await cancelOwnedNotifications(plugin);
+        await cancelOwnedNotifications(box.plugin);
       } catch {
         // Safe no-op fallback if native plugin throws.
       }
@@ -533,10 +543,11 @@ export function createPrayerNotificationBridge(
 
       let currentPermission: PrayerNotificationPermission = 'unsupported';
       try {
-        const plugin = await getNativePlugin();
-        if (!plugin) {
+        const box = await getNativePlugin();
+        if (!box) {
           return { scheduledCount: 0, permission: 'unsupported' };
         }
+        const { plugin } = box;
 
         const safePrefs = sanitizePrayerNotifPrefs(prefs);
         const status = await plugin.checkPermissions();
