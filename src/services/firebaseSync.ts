@@ -246,9 +246,7 @@ export function createFirebaseSyncAdapter(
         const { SocialLogin } = await ensureNativeGoogleLogin();
         const loginResponse = await SocialLogin.login({
           provider: 'google',
-          options: {
-            scopes: ['email', 'profile'],
-          },
+          options: {},
         });
         const result = loginResponse?.result;
         const idToken =

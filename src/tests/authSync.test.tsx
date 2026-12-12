@@ -340,9 +340,7 @@ describe('firebaseSync native Google Credential Manager & web auth flows', () =>
     expect(firebaseMocks.socialLoginLoginMock).toHaveBeenCalledTimes(2);
     expect(firebaseMocks.socialLoginLoginMock).toHaveBeenCalledWith({
       provider: 'google',
-      options: {
-        scopes: ['email', 'profile'],
-      },
+      options: {},
     });
     expect(firebaseMocks.credentialMock).toHaveBeenCalledWith('mock-google-id-token');
     expect(firebaseMocks.signInWithCredentialMock).toHaveBeenCalledTimes(2);
