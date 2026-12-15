@@ -1,58 +1,16 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { AuthUserSummary, CloudSyncAdapter } from '../services/firebaseSync';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearAllPacks } from '../services/offlineDb';
 import {
   AUDIO_STORAGE_KEY,
   AudioPlayerProvider,
   type AudioElementLike,
 } from '../store/audioPlayer';
-import { AuthSyncProvider } from '../store/authSync';
-import { BookmarksProvider } from '../store/bookmarks';
+import { BOOKMARKS_STORAGE_KEY, BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
-import { WorshipTrackerProvider } from '../store/worshipTracker';
+import { WORSHIP_STORAGE_KEY, WorshipTrackerProvider } from '../store/worshipTracker';
 import App, { parseRouteFromHash } from '../App';
-
-interface MockSyncController {
-  adapter: CloudSyncAdapter;
-  emitAuth: (user: AuthUserSummary | null) => void;
-  signInMock: ReturnType<typeof vi.fn>;
-  signOutMock: ReturnType<typeof vi.fn>;
-  loadProgressMock: ReturnType<typeof vi.fn>;
-  saveProgressMock: ReturnType<typeof vi.fn>;
-}
-
-function createMockSyncAdapter(configured = false): MockSyncController {
-  let listener: ((user: AuthUserSummary | null) => void) | null = null;
-  const loadProgressMock = vi.fn<CloudSyncAdapter['loadProgress']>(async () => null);
-  const saveProgressMock = vi.fn<CloudSyncAdapter['saveProgress']>(async () => {});
-  const signInMock = vi.fn<CloudSyncAdapter['signInWithGoogle']>(async () => {});
-  const signOutMock = vi.fn<CloudSyncAdapter['signOut']>(async () => {});
-
-  return {
-    adapter: {
-      isConfigured: configured,
-      subscribeAuth: (cb) => {
-        listener = cb;
-        return () => {
-          listener = null;
-        };
-      },
-      signInWithGoogle: signInMock,
-      signOut: signOutMock,
-      loadProgress: loadProgressMock,
-      saveProgress: saveProgressMock,
-    },
-    emitAuth: (user) => {
-      listener?.(user);
-    },
-    signInMock,
-    signOutMock,
-    loadProgressMock,
-    saveProgressMock,
-  };
-}
 
 function createFakeAudio(): AudioElementLike {
   return {
@@ -200,19 +158,14 @@ function createMockFetch(): typeof fetch {
   }) as typeof fetch;
 }
 
-function renderApp(
-  fetchImpl: typeof fetch = createMockFetch(),
-  syncAdapter: CloudSyncAdapter = createMockSyncAdapter(false).adapter,
-) {
+function renderApp(fetchImpl: typeof fetch = createMockFetch()) {
   return render(
     <PreferencesProvider>
       <BookmarksProvider>
         <WorshipTrackerProvider>
-          <AuthSyncProvider adapter={syncAdapter}>
-            <AudioPlayerProvider createAudio={createFakeAudio}>
-              <App fetchImpl={fetchImpl} />
-            </AudioPlayerProvider>
-          </AuthSyncProvider>
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <App fetchImpl={fetchImpl} />
+          </AudioPlayerProvider>
         </WorshipTrackerProvider>
       </BookmarksProvider>
     </PreferencesProvider>,
@@ -368,75 +321,15 @@ describe('App', () => {
     });
   });
 
-  it('shows local-only unconfigured Cloud Sync panel without Sign-In button', () => {
+  it('renders Settings locally without Cloud Sync buttons while keeping Prayer Reminders and AI Settings', () => {
     window.location.hash = '#/settings';
     renderApp();
 
-    expect(screen.getByText('Offline & Sync')).toBeTruthy();
-    expect(screen.getByText('Local only (cloud sync not configured)')).toBeTruthy();
-    expect(screen.getByText('Sync is optional — works locally without signing in')).toBeTruthy();
+    expect(screen.getByText('Prayer Reminders')).toBeTruthy();
+    expect(screen.getByText('AI Study Assistant (BYOK)')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
-  });
-
-  it('shows Google Sign-In in configured signed-out mode and handles sign-in & non-blocking errors', async () => {
-    window.location.hash = '#/settings';
-    const controller = createMockSyncAdapter(true);
-    controller.signInMock.mockRejectedValueOnce(new Error('Popup closed'));
-    renderApp(createMockFetch(), controller.adapter);
-
-    expect(screen.getByText('Local only — not signed in')).toBeTruthy();
-    const signInBtn = screen.getByRole('button', { name: 'Sign in with Google' });
-
-    fireEvent.click(signInBtn);
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('Popup closed');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
-    await waitFor(() => {
-      expect(controller.signInMock).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  it('shows user identity, Synced status, Sync now, Sign out, and Bangla labels when signed in', async () => {
-    window.location.hash = '#/settings';
-    const controller = createMockSyncAdapter(true);
-    renderApp(createMockFetch(), controller.adapter);
-
-    await act(async () => {
-      controller.emitAuth({
-        uid: 'user-1',
-        email: 'amina@example.com',
-        displayName: 'Amina Rahman',
-      });
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText('Synced')).toBeTruthy();
-    });
-    expect(screen.getByText('Amina Rahman')).toBeTruthy();
-    expect(screen.getByText(/Last synced:/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
-    await waitFor(() => {
-      expect(controller.loadProgressMock).toHaveBeenCalledTimes(2);
-      expect(controller.saveProgressMock).toHaveBeenCalledTimes(2);
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch language' }));
-    expect(screen.getByText('অফলাইন ও সিঙ্ক')).toBeTruthy();
-    expect(screen.getByText('সিঙ্ক সম্পন্ন')).toBeTruthy();
-    expect(screen.getByText(/সাইন ইন করা অ্যাকাউন্ট:/)).toBeTruthy();
-    expect(screen.getByText(/সর্বশেষ সিঙ্ক:/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'এখনই সিঙ্ক করুন' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'সাইন আউট' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'সাইন আউট' }));
-    await waitFor(() => {
-      expect(controller.signOutMock).toHaveBeenCalledTimes(1);
-    });
   });
 
   it('parses deep-linked Quran ayah and Hadith item hashes safely', () => {
@@ -496,5 +389,173 @@ describe('App', () => {
     expect(window.location.hash).toBe('#/hadith/bukhari/1/1');
     const item = document.querySelector('li[data-hadith-number="1"]');
     expect(item?.getAttribute('data-highlighted')).toBe('true');
+  });
+
+  it('renders Backup & Restore card in Settings in EN and BN', () => {
+    window.location.hash = '#/settings';
+    renderApp();
+
+    expect(screen.getByText('Backup & Restore')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download Backup (.json)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Import Backup (.json)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Paste JSON' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch language' }));
+
+    expect(screen.getByText('ব্যাকআপ ও পুনরুদ্ধার')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'ব্যাকআপ ডাউনলোড (.json)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'JSON কপি করুন' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'ব্যাকআপ ইমপোর্ট (.json)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'JSON পেস্ট করুন' })).toBeTruthy();
+  });
+
+  it('shows an alert on invalid backup JSON via Paste JSON without modifying existing state or localStorage', () => {
+    const initialPrefs = { theme: 'dark', lang: 'en', arabicScript: 'uthmani' };
+    const initialWorship = {
+      days: {
+        '2026-12-15': {
+          date: '2026-12-15',
+          prayers: { fajr: true, dhuhr: false, asr: false, maghrib: false, isha: false },
+          ayahsRead: 12,
+          studyMinutes: 20,
+          updatedAt: 1700000000000,
+        },
+      },
+      dailyAyahGoal: 15,
+    };
+    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(initialPrefs));
+    window.localStorage.setItem(WORSHIP_STORAGE_KEY, JSON.stringify(initialWorship));
+    window.location.hash = '#/settings';
+    renderApp();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Paste JSON' }));
+    const textarea = screen.getByLabelText('Paste backup JSON');
+    fireEvent.change(textarea, { target: { value: '{invalid-json' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from JSON' }));
+
+    expect(screen.getByRole('alert').textContent).toContain('Invalid JSON');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}')).toEqual(
+      initialPrefs,
+    );
+    expect(JSON.parse(window.localStorage.getItem(WORSHIP_STORAGE_KEY) ?? '{}')).toEqual(
+      initialWorship,
+    );
+  });
+
+  it('shows overwrite confirmation on valid backup JSON, supports Cancel, and restores live state while preserving Gemini API key', () => {
+    const aiPrefsRaw = JSON.stringify({
+      apiKey: 'AIzaTestSecretKey',
+      model: 'gemini-2.5-flash',
+    });
+    window.localStorage.setItem('noorsakinah_ai_prefs_v1', aiPrefsRaw);
+    window.location.hash = '#/settings';
+    renderApp();
+
+    const backupJson = JSON.stringify({
+      app: 'noor-sakinah',
+      version: 1,
+      exportedAt: '2026-12-15T10:00:00.000Z',
+      data: {
+        prefs: { theme: 'dark', lang: 'bn', arabicScript: 'uthmani' },
+        audio: { reciterId: 'husary', autoAdvance: false },
+        reading: {
+          bookmarks: [
+            {
+              verseKey: '2:255',
+              surah: 2,
+              ayah: 255,
+              surahName: 'Al-Baqarah',
+              savedAt: 1700000000000,
+            },
+          ],
+          hadithBookmarks: [],
+          lastRead: null,
+        },
+      },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Paste JSON' }));
+    fireEvent.change(screen.getByLabelText('Paste backup JSON'), {
+      target: { value: backupJson },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from JSON' }));
+
+    const confirmDialog = screen.getByRole('alertdialog');
+    expect(within(confirmDialog).getByText('Confirm Backup Restore')).toBeTruthy();
+
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.lang).toBe('en');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from JSON' }));
+    const confirmDialogAgain = screen.getByRole('alertdialog');
+    fireEvent.click(within(confirmDialogAgain).getByRole('button', { name: 'Confirm Restore' }));
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.lang).toBe('bn');
+    expect(screen.getByRole('heading', { name: 'সেটিংস' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('ব্যাকআপ সফলভাবে পুনরুদ্ধার হয়েছে।');
+
+    expect(JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}')).toEqual({
+      theme: 'dark',
+      lang: 'bn',
+      arabicScript: 'uthmani',
+    });
+    expect(JSON.parse(window.localStorage.getItem(AUDIO_STORAGE_KEY) ?? '{}')).toEqual({
+      reciterId: 'husary',
+      autoAdvance: false,
+    });
+    expect(JSON.parse(window.localStorage.getItem(BOOKMARKS_STORAGE_KEY) ?? '{}')).toMatchObject({
+      bookmarks: [{ verseKey: '2:255', surah: 2, ayah: 255, surahName: 'Al-Baqarah' }],
+    });
+    expect(window.localStorage.getItem('noorsakinah_ai_prefs_v1')).toBe(aiPrefsRaw);
+  });
+
+  it('copies valid noor-sakinah JSON via Copy JSON while excluding noorsakinah_ai_prefs_v1', async () => {
+    window.localStorage.setItem(
+      'noorsakinah_ai_prefs_v1',
+      JSON.stringify({ apiKey: 'AIzaShouldNeverBeCopied', model: 'gemini-2.5-flash' }),
+    );
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      window.location.hash = '#/settings';
+      renderApp();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledTimes(1);
+      });
+      const copiedText = writeText.mock.calls[0][0] as string;
+      const parsed = JSON.parse(copiedText) as {
+        app: string;
+        version: number;
+        data: Record<string, unknown>;
+      };
+      expect(parsed.app).toBe('noor-sakinah');
+      expect(parsed.version).toBe(1);
+      expect(parsed.data).toHaveProperty('prefs');
+      expect(copiedText).not.toContain('AIzaShouldNeverBeCopied');
+      expect(copiedText).not.toContain('noorsakinah_ai_prefs_v1');
+      expect(screen.getByRole('status').textContent).toContain(
+        'Backup JSON copied to clipboard.',
+      );
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    }
   });
 });

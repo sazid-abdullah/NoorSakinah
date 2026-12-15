@@ -5,7 +5,7 @@ import {
   isValidDateKey,
   type SalatName,
 } from '../store/worshipTracker';
-import { isCapacitorNativeWebView } from './firebaseSync';
+import { isCapacitorNativeWebView } from './platform';
 import {
   formatPrayerTime12h,
   normalizeTiming,

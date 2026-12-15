@@ -25,7 +25,7 @@ This file defines non-negotiable architectural and quality invariants for the **
 
 ## 5. Security & Authentication
 - **Zero bundled AI keys**: Never commit, bundle, or expose AI/LLM API keys in client code or build artifacts.
-- **Optional Firebase Auth only**: Authentication must remain strictly optional and never block core offline/local app usage (never forced login).
+- **Local-only storage**: No cloud authentication or Firebase sync; all user progress and preferences stay on-device.
 
 ## 6. Verification Gate
 Before considering any change complete, all three checks must pass with exit code `0`:

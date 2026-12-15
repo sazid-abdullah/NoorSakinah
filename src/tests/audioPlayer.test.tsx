@@ -458,4 +458,44 @@ describe('AudioPlayerProvider & useAudioPlayer', () => {
     expect(mockMediaSession.handlers.get('pause')).toBeNull();
     expect(mockMediaSession.handlers.get('stop')).toBeNull();
   });
+
+  it('replaces audio preferences via replaceAudioPrefs, persists to localStorage, and sanitizes invalid values without starting playback', () => {
+    const { result } = renderHook(() => useAudioPlayer(), { wrapper });
+
+    act(() => {
+      result.current.replaceAudioPrefs({
+        reciterId: 'husary',
+        autoAdvance: false,
+      });
+    });
+
+    expect(result.current.reciterId).toBe('husary');
+    expect(result.current.autoAdvance).toBe(false);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.currentTrack).toBeNull();
+    expect(fakeAudio.playCalls).toBe(0);
+    expect(fakeAudio.loadCalls).toBe(0);
+    expect(JSON.parse(window.localStorage.getItem(AUDIO_STORAGE_KEY) ?? '{}')).toEqual({
+      reciterId: 'husary',
+      autoAdvance: false,
+    });
+
+    act(() => {
+      result.current.replaceAudioPrefs({
+        reciterId: 'unknown-reciter',
+        autoAdvance: 'nope' as unknown as boolean,
+      });
+    });
+
+    expect(result.current.reciterId).toBe(DEFAULT_RECITER_ID);
+    expect(result.current.autoAdvance).toBe(true);
+    expect(result.current.status).toBe('idle');
+    expect(result.current.currentTrack).toBeNull();
+    expect(fakeAudio.playCalls).toBe(0);
+    expect(fakeAudio.loadCalls).toBe(0);
+    expect(JSON.parse(window.localStorage.getItem(AUDIO_STORAGE_KEY) ?? '{}')).toEqual({
+      reciterId: DEFAULT_RECITER_ID,
+      autoAdvance: true,
+    });
+  });
 });

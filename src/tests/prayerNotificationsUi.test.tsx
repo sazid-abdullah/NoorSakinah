@@ -11,7 +11,6 @@ import {
 } from '../services/prayerNotifications';
 import { PRAYER_PREFS_STORAGE_KEY } from '../services/prayerTimesApi';
 import { AudioPlayerProvider, type AudioElementLike } from '../store/audioPlayer';
-import { AuthSyncProvider } from '../store/authSync';
 import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider } from '../store/preferences';
 import { WorshipTrackerProvider } from '../store/worshipTracker';
@@ -132,15 +131,13 @@ function renderAppWithBridge(
     <PreferencesProvider>
       <BookmarksProvider>
         <WorshipTrackerProvider>
-          <AuthSyncProvider>
-            <AudioPlayerProvider createAudio={createFakeAudio}>
-              <App
-                notificationBridge={bridge}
-                fetchImpl={fetchImpl}
-                now={FIXED_NOW}
-              />
-            </AudioPlayerProvider>
-          </AuthSyncProvider>
+          <AudioPlayerProvider createAudio={createFakeAudio}>
+            <App
+              notificationBridge={bridge}
+              fetchImpl={fetchImpl}
+              now={FIXED_NOW}
+            />
+          </AudioPlayerProvider>
         </WorshipTrackerProvider>
       </BookmarksProvider>
     </PreferencesProvider>,

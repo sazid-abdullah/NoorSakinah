@@ -6,7 +6,7 @@ import type {
   MediaSessionPlugin,
   MetadataOptions,
 } from '@capgo/capacitor-media-session';
-import { isCapacitorNativeWebView } from './firebaseSync';
+import { isCapacitorNativeWebView } from './platform';
 
 export type MediaSessionActionName =
   | 'play'

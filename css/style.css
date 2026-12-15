@@ -367,26 +367,14 @@ a:focus-visible {
   letter-spacing: 0.04em;
 }
 
-.sync-status-badge[data-sync-status="unconfigured"],
 .sync-status-badge[data-sync-status="local"] {
   background-color: var(--surface);
   border-color: var(--border);
   color: var(--text-muted);
 }
 
-.sync-status-badge[data-sync-status="unconfigured"] .status-dot,
 .sync-status-badge[data-sync-status="local"] .status-dot {
   background-color: var(--text-muted);
-}
-
-.sync-status-badge[data-sync-status="syncing"] {
-  background-color: var(--card);
-  border-color: var(--gold);
-  color: var(--gold);
-}
-
-.sync-status-badge[data-sync-status="syncing"] .status-dot {
-  background-color: var(--gold);
 }
 
 .sync-status-badge[data-sync-status="error"] {
@@ -405,22 +393,6 @@ a:focus-visible {
   color: var(--text);
 }
 
-.sync-account-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: 0.625rem;
-  background-color: var(--control-bg);
-  border: 1px solid var(--border);
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-
-.sync-account-meta strong {
-  color: var(--text);
-}
-
 .sync-actions {
   display: flex;
   flex-wrap: wrap;
@@ -434,6 +406,50 @@ a:focus-visible {
   background-color: var(--card);
   border: 1px solid var(--gold);
   color: var(--gold);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.backup-json-input {
+  width: 100%;
+  min-height: 7rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border-strong);
+  background-color: var(--card);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.backup-json-input::placeholder {
+  color: var(--text-muted);
+}
+
+.backup-json-input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+  border-color: var(--teal);
+}
+
+.backup-confirm-box {
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+  background-color: var(--surface);
+  border: 1px solid var(--gold);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.backup-status {
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.625rem;
+  background-color: var(--card);
+  border: 1px solid var(--teal);
+  color: var(--teal);
   font-size: 0.85rem;
   font-weight: 600;
 }

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
@@ -15,6 +23,15 @@ import {
   type AiPrefs,
 } from './services/aiAssistant';
 import { AUDIO_RECITERS } from './services/audioRegistry';
+import {
+  applyBackupToStorage,
+  createBackupPayload,
+  getBackupFilename,
+  parseBackupJson,
+  serializeBackup,
+  type BackupParseErrorCode,
+  type NoorSakinahBackupPayload,
+} from './services/backup';
 import {
   isValidHadithCollectionId,
   type HadithCollectionId,
@@ -33,9 +50,9 @@ import {
   loadPrayerPrefs,
 } from './services/prayerTimesApi';
 import { useAudioPlayer } from './store/audioPlayer';
-import { useAuthSync, type SyncStatus } from './store/authSync';
+import { useBookmarks } from './store/bookmarks';
 import { usePreferences } from './store/preferences';
-import { SALAT_NAMES, type SalatName } from './store/worshipTracker';
+import { SALAT_NAMES, useWorshipTracker, type SalatName } from './store/worshipTracker';
 import { HadithView } from './views/HadithView';
 import { QuranView } from './views/QuranView';
 import { StudyView } from './views/StudyView';
@@ -60,14 +77,6 @@ export interface ParsedRoute {
 
 const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
 
-const SYNC_STATUS_KEYS: Record<SyncStatus, TranslationKey> = {
-  unconfigured: 'syncStatusUnconfigured',
-  local: 'syncStatusLocal',
-  syncing: 'syncStatusSyncing',
-  synced: 'syncStatusSynced',
-  error: 'syncStatusError',
-};
-
 const SALAT_LABEL_KEYS: Record<SalatName, TranslationKey> = {
   fajr: 'salatFajr',
   dhuhr: 'salatDhuhr',
@@ -81,6 +90,26 @@ const AI_TIER_LABEL_KEYS: Record<AiModelTier, TranslationKey> = {
   medium: 'aiTierMedium',
   fast: 'aiTierFast',
 };
+
+const BACKUP_ERROR_KEYS: Record<BackupParseErrorCode, TranslationKey> = {
+  too_large: 'backupErrorTooLarge',
+  invalid_json: 'backupErrorInvalidJson',
+  invalid_format: 'backupErrorInvalidFormat',
+  unsupported_version: 'backupErrorUnsupportedVersion',
+  empty_backup: 'backupErrorEmpty',
+};
+
+async function readFileAsText(file: File): Promise<string> {
+  if (typeof file.text === 'function') {
+    return file.text();
+  }
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('File read failed'));
+    reader.readAsText(file);
+  });
+}
 
 const NOTIF_LEAD_OPTIONS: readonly {
   value: PrayerLeadMinutes;
@@ -301,19 +330,25 @@ function ThemeIcon({ isDark }: { isDark: boolean }) {
 }
 
 export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
-  const { prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript } = usePreferences();
-  const { currentTrack, reciterId, autoAdvance, setReciterId, setAutoAdvance } =
-    useAudioPlayer();
   const {
-    isConfigured: isSyncConfigured,
-    user: syncUser,
-    syncStatus,
-    lastSyncedAt,
-    errorMessage: syncErrorMessage,
-    signIn,
-    signOut,
-    syncNow,
-  } = useAuthSync();
+    prefs,
+    setTheme,
+    toggleTheme,
+    setLang,
+    toggleLang,
+    setArabicScript,
+    replacePrefs,
+  } = usePreferences();
+  const { replaceState: replaceReadingState } = useBookmarks();
+  const { replaceState: replaceWorshipState } = useWorshipTracker();
+  const {
+    currentTrack,
+    reciterId,
+    autoAdvance,
+    setReciterId,
+    setAutoAdvance,
+    replaceAudioPrefs,
+  } = useAudioPlayer();
   const bridge = useMemo(
     () => notificationBridge ?? createPrayerNotificationBridge(),
     [notificationBridge],
@@ -340,6 +375,12 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const [notifEnabling, setNotifEnabling] = useState<boolean>(false);
   const [notifError, setNotifError] = useState<string | null>(null);
   const [prayerPrefsVersion, setPrayerPrefsVersion] = useState<number>(0);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupPasteOpen, setBackupPasteOpen] = useState<boolean>(false);
+  const [backupPasteText, setBackupPasteText] = useState<string>('');
+  const [pendingBackup, setPendingBackup] = useState<NoorSakinahBackupPayload | null>(null);
+  const [backupNotice, setBackupNotice] = useState<TranslationKey | null>(null);
+  const [backupError, setBackupError] = useState<TranslationKey | null>(null);
 
   const activeTab = route.tab;
   const selectedSurah = route.surah;
@@ -640,6 +681,122 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     setPrayerPrefsVersion((v) => v + 1);
   }, []);
 
+  const handleDownloadBackup = useCallback(() => {
+    setBackupError(null);
+    setBackupNotice(null);
+    const payload = createBackupPayload({ now });
+    const json = serializeBackup(payload);
+    const filename = getBackupFilename(now);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setBackupNotice('backupExportedNotice');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }, [now]);
+
+  const handleCopyBackup = useCallback(async () => {
+    setBackupError(null);
+    setBackupNotice(null);
+    const json = serializeBackup(createBackupPayload({ now }));
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.clipboard ||
+      typeof navigator.clipboard.writeText !== 'function'
+    ) {
+      setBackupError('backupCopyFailed');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(json);
+      setBackupNotice('backupCopiedNotice');
+    } catch {
+      setBackupError('backupCopyFailed');
+    }
+  }, [now]);
+
+  const handleValidateBackupText = useCallback((rawText: string) => {
+    setBackupError(null);
+    setBackupNotice(null);
+    const parsed = parseBackupJson(rawText);
+    if (!parsed.ok) {
+      setPendingBackup(null);
+      setBackupError(BACKUP_ERROR_KEYS[parsed.error]);
+      return;
+    }
+    setPendingBackup(parsed.payload);
+  }, []);
+
+  const handleBackupFileChange = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) {
+        return;
+      }
+      try {
+        const text = await readFileAsText(file);
+        handleValidateBackupText(text);
+      } catch {
+        setPendingBackup(null);
+        setBackupNotice(null);
+        setBackupError('backupFileReadError');
+      }
+    },
+    [handleValidateBackupText],
+  );
+
+  const handleBackupPasteSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      handleValidateBackupText(backupPasteText);
+    },
+    [backupPasteText, handleValidateBackupText],
+  );
+
+  const handleCancelBackupRestore = useCallback(() => {
+    setPendingBackup(null);
+    setBackupError(null);
+  }, []);
+
+  const handleConfirmBackupRestore = useCallback(() => {
+    if (!pendingBackup) {
+      return;
+    }
+    const result = applyBackupToStorage(pendingBackup.data);
+    if (!result.ok) {
+      setBackupNotice(null);
+      setBackupError('backupStorageError');
+      return;
+    }
+
+    replaceWorshipState(pendingBackup.data.worship);
+    replaceReadingState(pendingBackup.data.reading);
+    replacePrefs(pendingBackup.data.prefs);
+    replaceAudioPrefs(pendingBackup.data.audio);
+    setNotifPrefs(pendingBackup.data.prayerNotif);
+    setPrayerPrefsVersion((v) => v + 1);
+
+    setPendingBackup(null);
+    setBackupPasteText('');
+    setBackupPasteOpen(false);
+    setBackupError(null);
+    setBackupNotice('backupRestoredNotice');
+  }, [
+    pendingBackup,
+    replaceWorshipState,
+    replaceReadingState,
+    replacePrefs,
+    replaceAudioPrefs,
+  ]);
+
   const handleEnableNotifications = useCallback(async () => {
     setNotifError(null);
     setNotifEnabling(true);
@@ -709,7 +866,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       : notifPrefs.enabled
         ? 'notifStatusActive'
         : 'notifStatusOff';
-  const notifBadgeSyncStatus: SyncStatus =
+  const notifBadgeSyncStatus: 'synced' | 'error' | 'local' =
     notifStatusKey === 'notifStatusActive'
       ? 'synced'
       : notifStatusKey === 'notifStatusDenied'
@@ -1054,73 +1211,6 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
               <div className="sync-card">
                 <div className="sync-card-header">
-                  <span className="sync-card-title">{t(prefs.lang, 'syncStatusLabel')}</span>
-                  <span className="status-badge sync-status-badge" data-sync-status={syncStatus}>
-                    <span className="status-dot" aria-hidden="true" />
-                    {t(prefs.lang, SYNC_STATUS_KEYS[syncStatus])}
-                  </span>
-                </div>
-                <p className="sync-card-text">{t(prefs.lang, 'optionalSyncStatus')}</p>
-
-                {isSyncConfigured && syncUser === null && (
-                  <div className="sync-actions">
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => void signIn()}
-                    >
-                      {t(prefs.lang, 'syncSignInGoogle')}
-                    </button>
-                  </div>
-                )}
-
-                {isSyncConfigured && syncUser !== null && (
-                  <>
-                    <div className="sync-account-meta">
-                      <span>
-                        {t(prefs.lang, 'syncSignedInAs')}:{' '}
-                        <strong>{syncUser.displayName || syncUser.email || syncUser.uid}</strong>
-                      </span>
-                      {lastSyncedAt !== null && (
-                        <span>
-                          {t(prefs.lang, 'syncLastSyncedLabel')}:{' '}
-                          {new Date(lastSyncedAt).toLocaleTimeString(
-                            prefs.lang === 'bn' ? 'bn-BD' : 'en-US',
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    <div className="sync-actions">
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={syncStatus === 'syncing'}
-                        onClick={() => void syncNow()}
-                      >
-                        {t(prefs.lang, 'syncNow')}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => void signOut()}
-                      >
-                        {t(prefs.lang, 'syncSignOut')}
-                      </button>
-                    </div>
-                  </>
-                )}
-
-                {syncErrorMessage !== null && (
-                  <div className="sync-error" role="alert">
-                    <span>
-                      {t(prefs.lang, 'syncStatusError')}: {syncErrorMessage}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="sync-card">
-                <div className="sync-card-header">
                   <span className="sync-card-title">{t(prefs.lang, 'aiSettingsTitle')}</span>
                   {hasAiApiKey(aiPrefs) && (
                     <span className="status-badge">
@@ -1210,6 +1300,136 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                     )}
                   </div>
                 </form>
+              </div>
+
+              <div className="sync-card">
+                <div className="sync-card-header">
+                  <span className="sync-card-title">{t(prefs.lang, 'backupSettingsTitle')}</span>
+                </div>
+                <p className="sync-card-text">{t(prefs.lang, 'backupSettingsNote')}</p>
+
+                <div className="sync-actions">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleDownloadBackup}
+                  >
+                    {t(prefs.lang, 'backupDownloadCta')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleCopyBackup()}
+                  >
+                    {t(prefs.lang, 'backupCopyCta')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => backupFileInputRef.current?.click()}
+                  >
+                    {t(prefs.lang, 'backupImportFileCta')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    aria-expanded={backupPasteOpen}
+                    onClick={() => {
+                      setBackupPasteOpen((open) => !open);
+                      setBackupError(null);
+                      setBackupNotice(null);
+                    }}
+                  >
+                    {t(prefs.lang, 'backupPasteToggleCta')}
+                  </button>
+                </div>
+
+                <input
+                  ref={backupFileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(event) => void handleBackupFileChange(event)}
+                />
+
+                {backupPasteOpen && (
+                  <form className="ai-key-form" onSubmit={handleBackupPasteSubmit}>
+                    <label htmlFor="backup-json-textarea" className="settings-label">
+                      {t(prefs.lang, 'backupPasteLabel')}
+                    </label>
+                    <textarea
+                      id="backup-json-textarea"
+                      className="backup-json-input"
+                      value={backupPasteText}
+                      placeholder={t(prefs.lang, 'backupPastePlaceholder')}
+                      onChange={(event) => setBackupPasteText(event.target.value)}
+                    />
+                    <div className="sync-actions">
+                      <button
+                        type="submit"
+                        className="btn-primary"
+                        disabled={backupPasteText.trim().length === 0}
+                      >
+                        {t(prefs.lang, 'backupPasteApplyCta')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setBackupPasteOpen(false);
+                          setBackupPasteText('');
+                          setBackupError(null);
+                        }}
+                      >
+                        {t(prefs.lang, 'backupCancelCta')}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {pendingBackup !== null && (
+                  <div
+                    className="backup-confirm-box"
+                    role="alertdialog"
+                    aria-labelledby="backup-confirm-title"
+                    aria-describedby="backup-confirm-message"
+                  >
+                    <span id="backup-confirm-title" className="sync-card-title">
+                      {t(prefs.lang, 'backupConfirmTitle')}
+                    </span>
+                    <p id="backup-confirm-message" className="sync-card-text">
+                      {t(prefs.lang, 'backupConfirmMessage')}
+                    </p>
+                    <div className="sync-actions">
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={handleConfirmBackupRestore}
+                      >
+                        {t(prefs.lang, 'backupConfirmCta')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={handleCancelBackupRestore}
+                      >
+                        {t(prefs.lang, 'backupCancelCta')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {backupError !== null && (
+                  <div className="sync-error" role="alert">
+                    <span>{t(prefs.lang, backupError)}</span>
+                  </div>
+                )}
+
+                {backupNotice !== null && (
+                  <div className="backup-status" role="status">
+                    <span>{t(prefs.lang, backupNotice)}</span>
+                  </div>
+                )}
               </div>
             </div>
           )}

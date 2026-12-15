@@ -6,7 +6,6 @@ import '@fontsource/noto-sans-bengali/400.css';
 import '@fontsource/noto-sans-bengali/600.css';
 import '@fontsource/noto-sans-bengali/700.css';
 import { AudioPlayerProvider } from './store/audioPlayer';
-import { AuthSyncProvider } from './store/authSync';
 import { BookmarksProvider } from './store/bookmarks';
 import { PreferencesProvider } from './store/preferences';
 import { WorshipTrackerProvider } from './store/worshipTracker';
@@ -17,11 +16,9 @@ createRoot(document.getElementById('root')!).render(
     <PreferencesProvider>
       <BookmarksProvider>
         <WorshipTrackerProvider>
-          <AuthSyncProvider>
-            <AudioPlayerProvider>
-              <App />
-            </AudioPlayerProvider>
-          </AuthSyncProvider>
+          <AudioPlayerProvider>
+            <App />
+          </AudioPlayerProvider>
         </WorshipTrackerProvider>
       </BookmarksProvider>
     </PreferencesProvider>

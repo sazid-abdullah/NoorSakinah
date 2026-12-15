@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { TRANSLATIONS, t } from '../i18n/translations';
 import {
   DEFAULT_PREFERENCES,
@@ -121,6 +121,48 @@ describe('PreferencesProvider', () => {
     expect(screen.getByTestId('theme').textContent).toBe('light');
     expect(screen.getByTestId('lang').textContent).toBe('en');
     expect(screen.getByTestId('script').textContent).toBe('indopak');
+  });
+
+  it('replaces preferences via replacePrefs, syncs DOM and localStorage, and sanitizes invalid values', () => {
+    const { result } = renderHook(() => usePreferences(), {
+      wrapper: ({ children }) => <PreferencesProvider>{children}</PreferencesProvider>,
+    });
+
+    act(() => {
+      result.current.replacePrefs({
+        theme: 'dark',
+        lang: 'bn',
+        arabicScript: 'uthmani',
+      });
+    });
+
+    expect(result.current.prefs).toEqual({
+      theme: 'dark',
+      lang: 'bn',
+      arabicScript: 'uthmani',
+    });
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.lang).toBe('bn');
+    expect(JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}')).toEqual({
+      theme: 'dark',
+      lang: 'bn',
+      arabicScript: 'uthmani',
+    });
+
+    act(() => {
+      result.current.replacePrefs({
+        theme: 'sepia' as never,
+        lang: 'fr' as never,
+        arabicScript: 'kufi' as never,
+      });
+    });
+
+    expect(result.current.prefs).toEqual(DEFAULT_PREFERENCES);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.lang).toBe('en');
+    expect(JSON.parse(window.localStorage.getItem(PREFS_STORAGE_KEY) ?? '{}')).toEqual(
+      DEFAULT_PREFERENCES,
+    );
   });
 
   it('throws a clear error when usePreferences is called outside PreferencesProvider', () => {

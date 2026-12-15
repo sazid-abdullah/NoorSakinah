@@ -11,7 +11,6 @@ import {
   AudioPlayerProvider,
   type AudioElementLike,
 } from '../store/audioPlayer';
-import { AuthSyncProvider } from '../store/authSync';
 import { BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider } from '../store/preferences';
 import { WorshipTrackerProvider } from '../store/worshipTracker';
@@ -424,11 +423,9 @@ describe('AiAssistantDrawer', () => {
       <PreferencesProvider>
         <BookmarksProvider>
           <WorshipTrackerProvider>
-            <AuthSyncProvider>
-              <AudioPlayerProvider createAudio={createFakeAudio}>
-                <App fetchImpl={fetchMock as unknown as typeof fetch} />
-              </AudioPlayerProvider>
-            </AuthSyncProvider>
+            <AudioPlayerProvider createAudio={createFakeAudio}>
+              <App fetchImpl={fetchMock as unknown as typeof fetch} />
+            </AudioPlayerProvider>
           </WorshipTrackerProvider>
         </BookmarksProvider>
       </PreferencesProvider>,

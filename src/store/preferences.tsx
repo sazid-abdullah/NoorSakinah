@@ -75,6 +75,7 @@ export interface PreferencesContextValue {
   setLang: (lang: Lang) => void;
   toggleLang: () => void;
   setArabicScript: (arabicScript: ArabicScript) => void;
+  replacePrefs: (next: Preferences) => void;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
@@ -114,6 +115,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setPrefs((prev) => ({ ...prev, arabicScript }));
   }, []);
 
+  const replacePrefs = useCallback((next: Preferences) => {
+    setPrefs(sanitizePreferences(next));
+  }, []);
+
   const value = useMemo<PreferencesContextValue>(
     () => ({
       prefs,
@@ -122,8 +127,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setLang,
       toggleLang,
       setArabicScript,
+      replacePrefs,
     }),
-    [prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript],
+    [prefs, setTheme, toggleTheme, setLang, toggleLang, setArabicScript, replacePrefs],
   );
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;

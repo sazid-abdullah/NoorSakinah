@@ -119,6 +119,7 @@ export interface AudioPlayerContextValue {
   prevAyah: () => void;
   setReciterId: (id: string) => void;
   setAutoAdvance: (enabled: boolean) => void;
+  replaceAudioPrefs: (next: { reciterId: string; autoAdvance: boolean }) => void;
 }
 
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
@@ -347,6 +348,15 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
     setAudioPrefs(nextPrefs);
   }, []);
 
+  const replaceAudioPrefs = useCallback(
+    (next: { reciterId: string; autoAdvance: boolean }) => {
+      const sanitized = sanitizeAudioPrefs(next);
+      prefsRef.current = sanitized;
+      setAudioPrefs(sanitized);
+    },
+    [],
+  );
+
   const isActiveAyah = useCallback(
     (surah: number, ayah: number) =>
       currentTrack !== null &&
@@ -487,6 +497,7 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
       prevAyah,
       setReciterId,
       setAutoAdvance,
+      replaceAudioPrefs,
     }),
     [
       status,
@@ -502,6 +513,7 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
       prevAyah,
       setReciterId,
       setAutoAdvance,
+      replaceAudioPrefs,
     ],
   );
 
