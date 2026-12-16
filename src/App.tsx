@@ -83,6 +83,7 @@ export interface ParsedRoute {
 }
 
 const VALID_TABS: readonly TabId[] = ['today', 'quran', 'hadith', 'study', 'settings'];
+export const INTRO_SEEN_SESSION_KEY = 'noorsakinah_intro_seen_v1';
 
 const SALAT_LABEL_KEYS: Record<SalatName, TranslationKey> = {
   fajr: 'salatFajr',
@@ -431,6 +432,36 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const [pendingBackup, setPendingBackup] = useState<NoorSakinahBackupPayload | null>(null);
   const [backupNotice, setBackupNotice] = useState<TranslationKey | null>(null);
   const [backupError, setBackupError] = useState<TranslationKey | null>(null);
+  const [showLaunchIntro, setShowLaunchIntro] = useState<boolean>(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return false;
+    }
+    try {
+      if (window.sessionStorage.getItem(INTRO_SEEN_SESSION_KEY) === '1') {
+        return false;
+      }
+    } catch {
+      // Ignore sessionStorage access errors
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (!showLaunchIntro) {
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
+    } catch {
+      // Ignore sessionStorage access errors
+    }
+    const timer = window.setTimeout(() => {
+      setShowLaunchIntro(false);
+    }, 1150);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [showLaunchIntro]);
 
   const activeTab = route.tab;
   const selectedSurah = route.surah;
@@ -1062,6 +1093,30 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
   return (
     <div className={currentTrack !== null ? 'app-layout has-audio-bar' : 'app-layout'}>
+      {showLaunchIntro && (
+        <div
+          className="launch-intro"
+          aria-hidden="true"
+          role="presentation"
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowLaunchIntro(false);
+            }
+          }}
+        >
+          <div className="launch-intro-emblem">
+            <span className="launch-intro-halo" />
+            <img
+              className="launch-intro-logo"
+              src="./logo.png"
+              alt=""
+              width={96}
+              height={96}
+            />
+          </div>
+        </div>
+      )}
+
       <header className="app-header">
         <div className="header-inner">
           <div className="brand">
@@ -1137,7 +1192,8 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
           <p className="page-description">{t(prefs.lang, currentTabMeta.descriptionKey)}</p>
 
-          {activeTab === 'today' && (
+          <div key={activeTab} className="view-transition">
+            {activeTab === 'today' && (
             <TodayView
               onOpenSurah={handleSelectSurah}
               onOpenQuran={() => navigateToTab('quran')}
@@ -1620,6 +1676,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
               </div>
             </div>
           )}
+          </div>
         </section>
       </main>
 

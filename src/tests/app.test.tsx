@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { t } from '../i18n/translations';
 import { MAX_BACKUP_BYTES } from '../services/backup';
 import { clearAllPacks } from '../services/offlineDb';
@@ -12,7 +12,7 @@ import {
 import { BOOKMARKS_STORAGE_KEY, BookmarksProvider } from '../store/bookmarks';
 import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
 import { WORSHIP_STORAGE_KEY, WorshipTrackerProvider } from '../store/worshipTracker';
-import App, { parseRouteFromHash } from '../App';
+import App, { INTRO_SEEN_SESSION_KEY, parseRouteFromHash } from '../App';
 
 function createFakeAudio(): AudioElementLike {
   return {
@@ -177,6 +177,7 @@ function renderApp(fetchImpl: typeof fetch = createMockFetch()) {
 describe('App', () => {
   beforeEach(async () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     window.location.hash = '';
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.lang = '';
@@ -909,5 +910,86 @@ describe('App', () => {
     });
     expect(textSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('plays the logo launch intro once per session, unmounts cleanly, and skips when reduced motion is enabled', () => {
+    expect(INTRO_SEEN_SESSION_KEY).toBe('noorsakinah_intro_seen_v1');
+
+    // 1. First launch (empty sessionStorage): renders intro, sets session flag, unmounts on timer
+    vi.useFakeTimers();
+    try {
+      const firstView = renderApp();
+
+      const intro = document.querySelector('.launch-intro');
+      expect(intro).toBeTruthy();
+      expect(intro?.getAttribute('aria-hidden')).toBe('true');
+      expect(intro?.getAttribute('role')).toBe('presentation');
+
+      const introLogo = intro?.querySelector('img.launch-intro-logo') as HTMLImageElement | null;
+      expect(introLogo).toBeTruthy();
+      expect(introLogo?.getAttribute('alt')).toBe('');
+      expect(introLogo?.getAttribute('src')).toBe('./logo.png');
+
+      expect(window.sessionStorage.getItem(INTRO_SEEN_SESSION_KEY)).toBe('1');
+
+      act(() => {
+        vi.advanceTimersByTime(1150);
+      });
+      expect(document.querySelector('.launch-intro')).toBeNull();
+
+      firstView.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // 2. Subsequent render in the same session: does not replay
+    const secondView = renderApp();
+    expect(document.querySelector('.launch-intro')).toBeNull();
+    secondView.unmount();
+
+    // 3. Fresh session: unmounts cleanly on overlay animationEnd (and ignores bubbled child animationEnd)
+    window.sessionStorage.clear();
+    const thirdView = renderApp();
+    const freshIntro = document.querySelector('.launch-intro');
+    expect(freshIntro).toBeTruthy();
+    const freshLogo = freshIntro?.querySelector('.launch-intro-logo');
+    expect(freshLogo).toBeTruthy();
+
+    fireEvent.animationEnd(freshLogo!);
+    expect(document.querySelector('.launch-intro')).toBeTruthy();
+
+    fireEvent.animationEnd(freshIntro!);
+    expect(document.querySelector('.launch-intro')).toBeNull();
+    thirdView.unmount();
+
+    // 4. Reduced motion preference: skipped immediately even with empty sessionStorage
+    window.sessionStorage.clear();
+    const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      const reducedView = renderApp();
+      expect(document.querySelector('.launch-intro')).toBeNull();
+      reducedView.unmount();
+    } finally {
+      if (originalMatchMedia) {
+        Object.defineProperty(window, 'matchMedia', originalMatchMedia);
+      } else {
+        Reflect.deleteProperty(window, 'matchMedia');
+      }
+    }
   });
 });
