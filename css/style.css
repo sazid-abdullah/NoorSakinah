@@ -343,6 +343,12 @@ a:focus-visible {
   touch-action: pan-y;
 }
 
+.tab-stage {
+  view-transition-name: tab-stage;
+  overflow-x: clip;
+  contain: layout style;
+}
+
 .content-card {
   min-width: 0;
   max-width: 100%;
@@ -367,23 +373,67 @@ a:focus-visible {
 
 @keyframes viewSlideFromRight {
   from {
-    opacity: 0;
-    transform: translateX(28px);
+    opacity: 0.25;
+    transform: translate3d(32%, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes viewSlideFromLeft {
   from {
-    opacity: 0;
-    transform: translateX(-28px);
+    opacity: 0.25;
+    transform: translate3d(-32%, 0, 0);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tabStageOldToLeft {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-35%, 0, 0);
+  }
+}
+
+@keyframes tabStageNewFromRight {
+  from {
+    opacity: 0.5;
+    transform: translate3d(90%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tabStageOldToRight {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(35%, 0, 0);
+  }
+}
+
+@keyframes tabStageNewFromLeft {
+  from {
+    opacity: 0.5;
+    transform: translate3d(-90%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -394,11 +444,37 @@ a:focus-visible {
 }
 
 .view-transition[data-slide-dir="left"] {
-  animation: viewSlideFromRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewSlideFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .view-transition[data-slide-dir="right"] {
-  animation: viewSlideFromLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: viewSlideFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-tab-slide] .view-transition {
+  animation: none;
+}
+
+::view-transition-group(tab-stage) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: clip;
+}
+
+html[data-tab-slide="left"]::view-transition-old(tab-stage) {
+  animation: tabStageOldToLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-tab-slide="left"]::view-transition-new(tab-stage) {
+  animation: tabStageNewFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-tab-slide="right"]::view-transition-old(tab-stage) {
+  animation: tabStageOldToRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-tab-slide="right"]::view-transition-new(tab-stage) {
+  animation: tabStageNewFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .card-header {
@@ -2709,6 +2785,11 @@ a:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 
   .launch-intro {

@@ -998,15 +998,15 @@ describe('App', () => {
     }
   });
 
-  it('switches tabs on horizontal swipe with directional slide and ignores vertical scrolls or open drawers', () => {
+  it('switches tabs on horizontal swipe with live drag, edge damping, snap-back, and ignores vertical scrolls or open drawers', () => {
     window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
     renderApp();
 
     const main = screen.getByRole('main');
-    const getViewTransition = () => document.querySelector('.view-transition');
+    const getCard = () => document.querySelector('.content-card') as HTMLElement | null;
 
     expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-    expect(getViewTransition()?.getAttribute('data-slide-dir')).toBe('none');
+    expect(getCard()?.getAttribute('data-slide-dir')).toBe('none');
 
     const swipeMain = (startX: number, startY: number, dx: number, dy: number) => {
       fireEvent.touchStart(main, {
@@ -1017,17 +1017,61 @@ describe('App', () => {
       });
     };
 
+    const parseTranslateX = (transform: string): number => {
+      const match = /translate3d\(([-\d.]+)px/.exec(transform);
+      return match ? Number(match[1]) : 0;
+    };
+
+    // Live horizontal drag translates .content-card in real time, and releasing a short drag (dx = -25) snaps back
+    fireEvent.touchStart(main, {
+      touches: [{ clientX: 200, clientY: 200 }],
+    });
+    fireEvent.touchMove(main, {
+      touches: [{ clientX: 175, clientY: 202 }],
+    });
+    const shortDragTransform = getCard()?.style.transform ?? '';
+    expect(shortDragTransform).toContain('translate3d(');
+    expect(parseTranslateX(shortDragTransform)).toBeLessThan(0);
+
+    fireEvent.touchEnd(main, {
+      changedTouches: [{ clientX: 175, clientY: 202 }],
+    });
+    expect(window.location.hash).toBe('');
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+    expect(getCard()?.style.transform).toBe('translate3d(0, 0, 0)');
+
+    // Edge rubber-band damping on Today (dragging past left edge dx = +100 vs in-bounds dx = -100)
+    fireEvent.touchStart(main, {
+      touches: [{ clientX: 150, clientY: 200 }],
+    });
+    fireEvent.touchMove(main, {
+      touches: [{ clientX: 250, clientY: 202 }],
+    });
+    const edgeDragMagnitude = Math.abs(parseTranslateX(getCard()?.style.transform ?? ''));
+    fireEvent.touchCancel(main);
+
+    fireEvent.touchStart(main, {
+      touches: [{ clientX: 250, clientY: 200 }],
+    });
+    fireEvent.touchMove(main, {
+      touches: [{ clientX: 150, clientY: 202 }],
+    });
+    const inBoundsDragMagnitude = Math.abs(parseTranslateX(getCard()?.style.transform ?? ''));
+    expect(edgeDragMagnitude).toBeGreaterThan(0);
+    expect(edgeDragMagnitude).toBeLessThan(inBoundsDragMagnitude);
+    fireEvent.touchCancel(main);
+
     // Swipe left (dx = -100, dy = 8): today -> quran, data-slide-dir="left"
     swipeMain(220, 200, -100, 8);
     expect(window.location.hash).toBe('#/quran');
     expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
-    expect(getViewTransition()?.getAttribute('data-slide-dir')).toBe('left');
+    expect(getCard()?.getAttribute('data-slide-dir')).toBe('left');
 
     // Swipe right (dx = 100, dy = 5): quran -> today, data-slide-dir="right"
     swipeMain(100, 200, 100, 5);
     expect(window.location.hash).toBe('#/today');
     expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-    expect(getViewTransition()?.getAttribute('data-slide-dir')).toBe('right');
+    expect(getCard()?.getAttribute('data-slide-dir')).toBe('right');
 
     // Diagonal / vertical scroll (dx = -70, dy = 120): must NOT switch tabs
     swipeMain(220, 200, -70, 120);
@@ -1040,5 +1084,53 @@ describe('App', () => {
     swipeMain(220, 200, -100, 6);
     expect(window.location.hash).toBe('#/today');
     expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+  });
+
+  it('uses document.startViewTransition for tab switches and clears data-tab-slide once finished', async () => {
+    window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
+    const originalStartViewTransition = Object.getOwnPropertyDescriptor(
+      document,
+      'startViewTransition',
+    );
+    let resolveFinished!: () => void;
+    let finishedPromise!: Promise<void>;
+    const startViewTransitionMock = vi.fn((cb: () => void) => {
+      finishedPromise = new Promise<void>((resolve) => {
+        resolveFinished = resolve;
+      });
+      cb();
+      return { finished: finishedPromise };
+    });
+
+    Object.defineProperty(document, 'startViewTransition', {
+      configurable: true,
+      writable: true,
+      value: startViewTransitionMock,
+    });
+
+    try {
+      renderApp();
+
+      const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+      fireEvent.click(within(primaryNav).getByRole('button', { name: 'Quran' }));
+
+      expect(startViewTransitionMock).toHaveBeenCalledTimes(1);
+      expect(document.documentElement.dataset.tabSlide).toBe('left');
+      expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
+
+      await act(async () => {
+        resolveFinished();
+        await finishedPromise;
+      });
+
+      expect(document.documentElement.dataset.tabSlide).toBeUndefined();
+    } finally {
+      delete document.documentElement.dataset.tabSlide;
+      if (originalStartViewTransition) {
+        Object.defineProperty(document, 'startViewTransition', originalStartViewTransition);
+      } else {
+        Reflect.deleteProperty(document, 'startViewTransition');
+      }
+    }
   });
 });
