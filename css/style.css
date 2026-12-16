@@ -339,14 +339,30 @@ a:focus-visible {
   min-width: 0;
   max-width: min(52rem, 100%);
   margin: 0 auto;
-  padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+  padding: 1.5rem 0 calc(5.5rem + env(safe-area-inset-bottom));
   touch-action: pan-y;
 }
 
-.tab-stage {
-  view-transition-name: tab-stage;
-  overflow-x: clip;
-  contain: layout style;
+.tab-carousel-viewport {
+  width: 100%;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.tab-carousel-track {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  will-change: transform;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tab-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  padding: 0 1rem;
+  box-sizing: border-box;
 }
 
 .content-card {
@@ -360,121 +376,44 @@ a:focus-visible {
   transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
 }
 
-@keyframes viewEnter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.tab-slide-outgoing {
+  pointer-events: none;
 }
 
-@keyframes viewSlideFromRight {
-  from {
-    opacity: 0.25;
-    transform: translate3d(32%, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+.tab-slide-preview {
+  pointer-events: none;
+  min-height: 16rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
-@keyframes viewSlideFromLeft {
-  from {
-    opacity: 0.25;
-    transform: translate3d(-32%, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+.tab-preview-bar {
+  height: 1.125rem;
+  border-radius: 0.5rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
 }
 
-@keyframes tabStageOldToLeft {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(-35%, 0, 0);
-  }
+.tab-preview-bar-title {
+  width: 42%;
+  height: 1.625rem;
 }
 
-@keyframes tabStageNewFromRight {
-  from {
-    opacity: 0.5;
-    transform: translate3d(90%, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+.tab-preview-bar-subtitle {
+  width: 68%;
 }
 
-@keyframes tabStageOldToRight {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(35%, 0, 0);
-  }
+.tab-preview-block {
+  height: 5.25rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
 }
 
-@keyframes tabStageNewFromLeft {
-  from {
-    opacity: 0.5;
-    transform: translate3d(-90%, 0, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-.view-transition {
-  min-width: 0;
-  max-width: 100%;
-  animation: viewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.view-transition[data-slide-dir="left"] {
-  animation: viewSlideFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.view-transition[data-slide-dir="right"] {
-  animation: viewSlideFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-html[data-tab-slide] .view-transition {
-  animation: none;
-}
-
-::view-transition-group(tab-stage) {
-  animation-duration: 280ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  overflow: clip;
-}
-
-html[data-tab-slide="left"]::view-transition-old(tab-stage) {
-  animation: tabStageOldToLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-html[data-tab-slide="left"]::view-transition-new(tab-stage) {
-  animation: tabStageNewFromRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-html[data-tab-slide="right"]::view-transition-old(tab-stage) {
-  animation: tabStageOldToRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-html[data-tab-slide="right"]::view-transition-new(tab-stage) {
-  animation: tabStageNewFromLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.tab-preview-block-short {
+  height: 3.75rem;
+  width: 85%;
 }
 
 .card-header {
@@ -755,7 +694,11 @@ html[data-tab-slide="right"]::view-transition-new(tab-stage) {
   }
 
   .main-content {
-    padding: 2rem 1.5rem 3rem;
+    padding: 2rem 0 3rem;
+  }
+
+  .tab-carousel-slide {
+    padding: 0 1.5rem;
   }
 
   .content-card {
@@ -2785,11 +2728,6 @@ html[data-tab-slide="right"]::view-transition-new(tab-stage) {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
   }
 
   .launch-intro {

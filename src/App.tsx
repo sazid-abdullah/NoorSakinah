@@ -8,7 +8,6 @@ import {
   type FormEvent,
   type TouchEvent,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { TafsirDrawer, type TafsirTarget } from './components/TafsirDrawer';
@@ -68,15 +67,6 @@ import { StudyView } from './views/StudyView';
 import { TodayView } from './views/TodayView';
 
 export type TabId = 'today' | 'quran' | 'hadith' | 'study' | 'settings';
-type TabSlideDir = 'left' | 'right' | 'none';
-
-interface ViewTransitionLike {
-  finished: Promise<unknown>;
-}
-
-type DocumentWithViewTransition = Document & {
-  startViewTransition?: (updateCallback: () => void) => ViewTransitionLike;
-};
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
@@ -456,11 +446,11 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     }
     return true;
   });
-  const [tabSlideDir, setTabSlideDir] = useState<TabSlideDir>('none');
-  const prevTabRef = useRef<TabId>(route.tab);
-  const tabStageCardRef = useRef<HTMLElement | null>(null);
-  const snapBackCleanupRef = useRef<(() => void) | null>(null);
-  const viewTransitionSeqRef = useRef<number>(0);
+  const [settlingTab, setSettlingTab] = useState<TabId | null>(null);
+  const carouselTrackRef = useRef<HTMLDivElement | null>(null);
+  const isDraggingRef = useRef<boolean>(false);
+  const settleTimerRef = useRef<number | null>(null);
+  const currentTabRef = useRef<TabId>(route.tab);
   const swipeStartRef = useRef<{
     startX: number;
     startY: number;
@@ -468,74 +458,48 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     axis: 'pending' | 'horizontal' | 'vertical';
   } | null>(null);
 
-  const clearSnapBack = useCallback(() => {
-    if (snapBackCleanupRef.current) {
-      snapBackCleanupRef.current();
-      snapBackCleanupRef.current = null;
+  const startTabSettle = useCallback((fromTab: TabId, toTab: TabId) => {
+    if (fromTab === toTab) {
+      return;
     }
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setSettlingTab(null);
+      return;
+    }
+    setSettlingTab(fromTab);
+    settleTimerRef.current = window.setTimeout(() => {
+      setSettlingTab(null);
+      settleTimerRef.current = null;
+    }, 300);
   }, []);
-
-  const resetCardDrag = useCallback(
-    (animate: boolean) => {
-      clearSnapBack();
-      const card = tabStageCardRef.current;
-      if (!card) {
-        return;
-      }
-      if (!animate) {
-        card.style.transition = '';
-        card.style.transform = '';
-        return;
-      }
-
-      const finish = () => {
-        card.removeEventListener('transitionend', onTransitionEnd);
-        window.clearTimeout(timer);
-        if (snapBackCleanupRef.current === cleanup) {
-          snapBackCleanupRef.current = null;
-        }
-        card.style.transition = '';
-        card.style.transform = '';
-      };
-
-      const onTransitionEnd = (event: TransitionEvent) => {
-        if (event.target === card && event.propertyName === 'transform') {
-          finish();
-        }
-      };
-
-      const timer = window.setTimeout(finish, 240);
-      const cleanup = () => {
-        card.removeEventListener('transitionend', onTransitionEnd);
-        window.clearTimeout(timer);
-      };
-      snapBackCleanupRef.current = cleanup;
-
-      card.addEventListener('transitionend', onTransitionEnd);
-      card.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
-      card.style.transform = 'translate3d(0, 0, 0)';
-    },
-    [clearSnapBack],
-  );
 
   useEffect(() => {
     return () => {
-      clearSnapBack();
-      delete document.documentElement.dataset.tabSlide;
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
     };
-  }, [clearSnapBack]);
-
-  const applyRoute = useCallback((nextRoute: ParsedRoute) => {
-    const prevIdx = VALID_TABS.indexOf(prevTabRef.current);
-    const nextIdx = VALID_TABS.indexOf(nextRoute.tab);
-    if (nextIdx > prevIdx) {
-      setTabSlideDir('left');
-    } else if (nextIdx < prevIdx) {
-      setTabSlideDir('right');
-    }
-    prevTabRef.current = nextRoute.tab;
-    setRoute(nextRoute);
   }, []);
+
+  const applyRoute = useCallback(
+    (nextRoute: ParsedRoute) => {
+      const fromTab = currentTabRef.current;
+      if (nextRoute.tab !== fromTab) {
+        startTabSettle(fromTab, nextRoute.tab);
+        if (window.scrollY > 0) {
+          window.scrollTo?.(0, 0);
+        }
+      }
+      currentTabRef.current = nextRoute.tab;
+      setRoute(nextRoute);
+    },
+    [startTabSettle],
+  );
 
   useEffect(() => {
     if (!showLaunchIntro) {
@@ -555,6 +519,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   }, [showLaunchIntro]);
 
   const activeTab = route.tab;
+  const activeTabIndex = Math.max(0, VALID_TABS.indexOf(activeTab));
   const selectedSurah = route.surah;
   const selectedHadithCollection = route.hadithCollection;
   const selectedHadithSection = route.hadithSection;
@@ -748,63 +713,21 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
   const navigateToTab = useCallback(
     (tab: TabId) => {
-      const commitNavigation = () => {
-        const nextHash = `#/${tab}`;
-        if (window.location.hash !== nextHash) {
-          window.location.hash = nextHash;
-        }
-        applyRoute({
-          tab,
-          surah: null,
-          ayah: null,
-          hadithCollection: null,
-          hadithSection: null,
-          hadithNumber: null,
-        });
-        setTafsirTarget(null);
-      };
-
-      const prevIdx = VALID_TABS.indexOf(prevTabRef.current);
-      const nextIdx = VALID_TABS.indexOf(tab);
-      const doc = document as DocumentWithViewTransition;
-      const canUseViewTransition =
-        typeof doc.startViewTransition === 'function' &&
-        !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
-        tab !== activeTab &&
-        nextIdx !== prevIdx;
-
-      if (canUseViewTransition) {
-        const dir: 'left' | 'right' = nextIdx > prevIdx ? 'left' : 'right';
-        const seq = ++viewTransitionSeqRef.current;
-        document.documentElement.dataset.tabSlide = dir;
-        try {
-          const transition = doc.startViewTransition!(() => {
-            resetCardDrag(false);
-            flushSync(commitNavigation);
-          });
-          Promise.resolve(transition?.finished)
-            .catch(() => undefined)
-            .finally(() => {
-              try {
-                if (viewTransitionSeqRef.current === seq) {
-                  delete document.documentElement.dataset.tabSlide;
-                }
-              } catch {
-                // Ignore dataset cleanup errors
-              }
-            });
-          return;
-        } catch {
-          if (viewTransitionSeqRef.current === seq) {
-            delete document.documentElement.dataset.tabSlide;
-          }
-        }
+      const nextHash = `#/${tab}`;
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
       }
-
-      resetCardDrag(false);
-      commitNavigation();
+      applyRoute({
+        tab,
+        surah: null,
+        ayah: null,
+        hadithCollection: null,
+        hadithSection: null,
+        hadithNumber: null,
+      });
+      setTafsirTarget(null);
     },
-    [activeTab, applyRoute, resetCardDrag],
+    [applyRoute],
   );
 
   const handleMainTouchStart = useCallback(
@@ -826,9 +749,6 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         swipeStartRef.current = null;
         return;
       }
-      if (snapBackCleanupRef.current) {
-        resetCardDrag(false);
-      }
       const touch = event.touches[0];
       swipeStartRef.current = {
         startX: touch.clientX,
@@ -837,7 +757,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         axis: 'pending',
       };
     },
-    [aiOpen, tafsirTarget, pendingBackup, showLaunchIntro, resetCardDrag],
+    [aiOpen, tafsirTarget, pendingBackup, showLaunchIntro],
   );
 
   const handleMainTouchMove = useCallback(
@@ -861,23 +781,24 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         return;
       }
 
-      const card = tabStageCardRef.current;
-      if (!card) {
+      const track = carouselTrackRef.current;
+      if (!track) {
         return;
       }
 
-      const currentIdx = VALID_TABS.indexOf(activeTab);
+      isDraggingRef.current = true;
       const isPastEdge =
-        (dx > 0 && currentIdx === 0) ||
-        (dx < 0 && currentIdx === VALID_TABS.length - 1);
+        (dx > 0 && activeTabIndex === 0) ||
+        (dx < 0 && activeTabIndex === VALID_TABS.length - 1);
+      const maxDrag = track.parentElement?.clientWidth || 360;
       const visualDx = isPastEdge
-        ? Math.max(-56, Math.min(56, dx * 0.28))
-        : Math.max(-220, Math.min(220, dx * 0.85));
+        ? Math.max(-64, Math.min(64, dx * 0.25))
+        : Math.max(-maxDrag, Math.min(maxDrag, dx));
 
-      card.style.transition = 'none';
-      card.style.transform = `translate3d(${visualDx}px, 0, 0)`;
+      track.style.transition = 'none';
+      track.style.transform = `translate3d(calc(-${activeTabIndex * 100}% + ${visualDx}px), 0, 0)`;
     },
-    [activeTab],
+    [activeTabIndex],
   );
 
   const handleMainTouchEnd = useCallback(
@@ -888,8 +809,15 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       }
       swipeStartRef.current = null;
 
+      const wasDragging = isDraggingRef.current;
+      isDraggingRef.current = false;
+      const track = carouselTrackRef.current;
+
       if (swipe.axis === 'vertical' || event.changedTouches.length !== 1) {
-        resetCardDrag(false);
+        if (wasDragging && track) {
+          track.style.transition = '';
+          track.style.transform = `translate3d(-${activeTabIndex * 100}%, 0, 0)`;
+        }
         return;
       }
 
@@ -906,27 +834,46 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         Math.abs(dx) >= 40 &&
         Math.abs(dx) > Math.abs(dy) * 1.3;
 
-      if (isStandardSwipe || isFastFlick) {
-        const currentIdx = VALID_TABS.indexOf(activeTab);
-        if (dx < 0 && currentIdx < VALID_TABS.length - 1) {
-          navigateToTab(VALID_TABS[currentIdx + 1]);
+      const isValidSwipe = isStandardSwipe || isFastFlick;
+
+      if (!wasDragging && !isValidSwipe) {
+        return;
+      }
+
+      if (track) {
+        track.style.transition = '';
+      }
+
+      if (isValidSwipe) {
+        if (dx < 0 && activeTabIndex < VALID_TABS.length - 1) {
+          navigateToTab(VALID_TABS[activeTabIndex + 1]);
           return;
         }
-        if (dx > 0 && currentIdx > 0) {
-          navigateToTab(VALID_TABS[currentIdx - 1]);
+        if (dx > 0 && activeTabIndex > 0) {
+          navigateToTab(VALID_TABS[activeTabIndex - 1]);
           return;
         }
       }
 
-      resetCardDrag(true);
+      if (track) {
+        track.style.transform = `translate3d(-${activeTabIndex * 100}%, 0, 0)`;
+      }
     },
-    [activeTab, navigateToTab, resetCardDrag],
+    [activeTabIndex, navigateToTab],
   );
 
   const handleMainTouchCancel = useCallback(() => {
     swipeStartRef.current = null;
-    resetCardDrag(true);
-  }, [resetCardDrag]);
+    if (!isDraggingRef.current) {
+      return;
+    }
+    isDraggingRef.current = false;
+    const track = carouselTrackRef.current;
+    if (track) {
+      track.style.transition = '';
+      track.style.transform = `translate3d(-${activeTabIndex * 100}%, 0, 0)`;
+    }
+  }, [activeTabIndex]);
 
   const handleSelectSurah = useCallback(
     (surah: number | null, ayah: number | null = null) => {
@@ -1346,8 +1293,6 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         ? 'error'
         : 'local';
 
-  const currentTabMeta = TABS.find((tab) => tab.id === activeTab) ?? TABS[0];
-
   return (
     <div className={currentTrack !== null ? 'app-layout has-audio-bar' : 'app-layout'}>
       {showLaunchIntro && (
@@ -1442,67 +1387,97 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         onTouchEnd={handleMainTouchEnd}
         onTouchCancel={handleMainTouchCancel}
       >
-        <div className="tab-stage">
-          <section
-            key={activeTab}
-            ref={tabStageCardRef}
-            className="content-card view-transition"
-            data-slide-dir={tabSlideDir}
-            aria-labelledby="active-tab-title"
+        <div className="tab-carousel-viewport">
+          <div
+            ref={carouselTrackRef}
+            className="tab-carousel-track"
+            style={{ transform: `translate3d(-${activeTabIndex * 100}%, 0, 0)` }}
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === 'transform' &&
+                settlingTab !== null
+              ) {
+                if (settleTimerRef.current !== null) {
+                  window.clearTimeout(settleTimerRef.current);
+                  settleTimerRef.current = null;
+                }
+                setSettlingTab(null);
+              }
+            }}
           >
-            <div className="card-header">
-              <h1 id="active-tab-title" className="page-title">
-                {t(prefs.lang, currentTabMeta.labelKey)}
-              </h1>
-              <span className="status-badge">
-                <span className="status-dot" aria-hidden="true" />
-                {t(prefs.lang, 'offlineReady')}
-              </span>
-            </div>
+            {TABS.map((tabMeta) => {
+              const isActive = tabMeta.id === activeTab;
+              const isOutgoing = !isActive && tabMeta.id === settlingTab;
 
-            <p className="page-description">{t(prefs.lang, currentTabMeta.descriptionKey)}</p>
+              return (
+                <div
+                  key={tabMeta.id}
+                  className="tab-carousel-slide"
+                  aria-hidden={!isActive ? 'true' : undefined}
+                >
+                  {isActive || isOutgoing ? (
+                    <section
+                      className={isActive ? 'content-card' : 'content-card tab-slide-outgoing'}
+                      aria-labelledby={isActive ? 'active-tab-title' : undefined}
+                    >
+                      <div className="card-header">
+                        {isActive ? (
+                          <h1 id="active-tab-title" className="page-title">
+                            {t(prefs.lang, tabMeta.labelKey)}
+                          </h1>
+                        ) : (
+                          <span className="page-title">{t(prefs.lang, tabMeta.labelKey)}</span>
+                        )}
+                        <span className="status-badge">
+                          <span className="status-dot" aria-hidden="true" />
+                          {t(prefs.lang, 'offlineReady')}
+                        </span>
+                      </div>
 
-            {activeTab === 'today' && (
-            <TodayView
-              onOpenSurah={handleSelectSurah}
-              onOpenQuran={() => navigateToTab('quran')}
-              onPrayerPrefsChange={handlePrayerPrefsChange}
-              fetchImpl={fetchImpl}
-              now={now}
-            />
-          )}
+                      <p className="page-description">{t(prefs.lang, tabMeta.descriptionKey)}</p>
 
-          {activeTab === 'quran' && (
-            <QuranView
-              selectedSurah={selectedSurah}
-              targetAyah={route.ayah}
-              navigationNonce={navigationNonce}
-              onSelectSurah={handleSelectSurah}
-              onOpenTafsir={handleOpenTafsir}
-              fetchImpl={fetchImpl}
-            />
-          )}
+                      {tabMeta.id === 'today' && (
+                        <TodayView
+                          onOpenSurah={handleSelectSurah}
+                          onOpenQuran={() => navigateToTab('quran')}
+                          onPrayerPrefsChange={handlePrayerPrefsChange}
+                          fetchImpl={fetchImpl}
+                          now={now}
+                        />
+                      )}
 
-          {activeTab === 'hadith' && (
-            <HadithView
-              selectedCollection={selectedHadithCollection}
-              selectedSection={selectedHadithSection}
-              targetHadith={route.hadithNumber}
-              navigationNonce={navigationNonce}
-              onSelectCollection={handleSelectHadithCollection}
-              onSelectSection={handleSelectHadithSection}
-              fetchImpl={fetchImpl}
-            />
-          )}
+                      {tabMeta.id === 'quran' && (
+                        <QuranView
+                          selectedSurah={selectedSurah}
+                          targetAyah={route.ayah}
+                          navigationNonce={navigationNonce}
+                          onSelectSurah={handleSelectSurah}
+                          onOpenTafsir={handleOpenTafsir}
+                          fetchImpl={fetchImpl}
+                        />
+                      )}
 
-          {activeTab === 'study' && (
-            <StudyView
-              onOpenSurah={handleSelectSurah}
-              onOpenHadith={handleSelectHadithSection}
-            />
-          )}
+                      {tabMeta.id === 'hadith' && (
+                        <HadithView
+                          selectedCollection={selectedHadithCollection}
+                          selectedSection={selectedHadithSection}
+                          targetHadith={route.hadithNumber}
+                          navigationNonce={navigationNonce}
+                          onSelectCollection={handleSelectHadithCollection}
+                          onSelectSection={handleSelectHadithSection}
+                          fetchImpl={fetchImpl}
+                        />
+                      )}
 
-          {activeTab === 'settings' && (
+                      {tabMeta.id === 'study' && (
+                        <StudyView
+                          onOpenSurah={handleSelectSurah}
+                          onOpenHadith={handleSelectHadithSection}
+                        />
+                      )}
+
+                      {tabMeta.id === 'settings' && (
             <div className="settings-stack">
               <div className="settings-group">
                 <span className="settings-label">{t(prefs.lang, 'themeLabel')}</span>
@@ -1945,7 +1920,19 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
               </div>
             </div>
           )}
-          </section>
+                    </section>
+                  ) : (
+                    <div className="content-card tab-slide-preview">
+                      <div className="tab-preview-bar tab-preview-bar-title" />
+                      <div className="tab-preview-bar tab-preview-bar-subtitle" />
+                      <div className="tab-preview-block" />
+                      <div className="tab-preview-block tab-preview-block-short" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </main>
 
