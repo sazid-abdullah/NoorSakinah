@@ -933,7 +933,12 @@ describe('App', () => {
       expect(window.sessionStorage.getItem(INTRO_SEEN_SESSION_KEY)).toBe('1');
 
       act(() => {
-        vi.advanceTimersByTime(1150);
+        vi.advanceTimersByTime(1500);
+      });
+      expect(document.querySelector('.launch-intro')).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(850);
       });
       expect(document.querySelector('.launch-intro')).toBeNull();
 
@@ -991,5 +996,49 @@ describe('App', () => {
         Reflect.deleteProperty(window, 'matchMedia');
       }
     }
+  });
+
+  it('switches tabs on horizontal swipe with directional slide and ignores vertical scrolls or open drawers', () => {
+    window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
+    renderApp();
+
+    const main = screen.getByRole('main');
+    const getViewTransition = () => document.querySelector('.view-transition');
+
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+    expect(getViewTransition()?.getAttribute('data-slide-dir')).toBe('none');
+
+    const swipeMain = (startX: number, startY: number, dx: number, dy: number) => {
+      fireEvent.touchStart(main, {
+        touches: [{ clientX: startX, clientY: startY }],
+      });
+      fireEvent.touchEnd(main, {
+        changedTouches: [{ clientX: startX + dx, clientY: startY + dy }],
+      });
+    };
+
+    // Swipe left (dx = -100, dy = 8): today -> quran, data-slide-dir="left"
+    swipeMain(220, 200, -100, 8);
+    expect(window.location.hash).toBe('#/quran');
+    expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
+    expect(getViewTransition()?.getAttribute('data-slide-dir')).toBe('left');
+
+    // Swipe right (dx = 100, dy = 5): quran -> today, data-slide-dir="right"
+    swipeMain(100, 200, 100, 5);
+    expect(window.location.hash).toBe('#/today');
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+    expect(getViewTransition()?.getAttribute('data-slide-dir')).toBe('right');
+
+    // Diagonal / vertical scroll (dx = -70, dy = 120): must NOT switch tabs
+    swipeMain(220, 200, -70, 120);
+    expect(window.location.hash).toBe('#/today');
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+
+    // Open AI drawer and swipe left: must NOT switch tabs while drawer is open
+    fireEvent.click(screen.getByRole('button', { name: t('en', 'aiButtonAria') }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    swipeMain(220, 200, -100, 6);
+    expect(window.location.hash).toBe('#/today');
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
   });
 });

@@ -28,6 +28,10 @@
   --font-bn: "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
   --font-ar: "Amiri", "Traditional Arabic", serif;
   --bottom-nav-h: 4.1rem;
+  --intro-bg: #07251E;
+  --intro-gold: #E2B04A;
+  --intro-gold-soft: rgba(226, 176, 74, 0.24);
+  --intro-teal-soft: rgba(36, 168, 152, 0.22);
 }
 
 [data-theme="dark"] {
@@ -75,9 +79,6 @@ body {
   min-height: 100%;
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
-}
-
-body {
   transition: background-color 200ms ease, color 200ms ease, border-color 200ms ease;
 }
 
@@ -110,7 +111,7 @@ a:focus-visible {
 /* Logo Launch Intro Overlay */
 @keyframes launchIntroOverlay {
   0%,
-  72% {
+  78% {
     opacity: 1;
   }
   100% {
@@ -154,10 +155,10 @@ a:focus-visible {
   z-index: 120;
   display: grid;
   place-items: center;
-  background-color: var(--bg);
+  background-color: var(--intro-bg);
   pointer-events: none;
   will-change: opacity;
-  animation: launchIntroOverlay 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: launchIntroOverlay 2.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .launch-intro-emblem {
@@ -174,12 +175,12 @@ a:focus-visible {
   border-radius: 9999px;
   background: radial-gradient(
     circle,
-    var(--gold-soft) 0%,
-    var(--teal-soft) 52%,
+    var(--intro-gold-soft) 0%,
+    var(--intro-teal-soft) 52%,
     transparent 74%
   );
   will-change: transform, opacity;
-  animation: launchHaloPulse 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: launchHaloPulse 2.1s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .launch-intro-logo {
@@ -189,10 +190,10 @@ a:focus-visible {
   height: 6rem;
   border-radius: 1.5rem;
   object-fit: cover;
-  border: 1.5px solid var(--gold);
+  border: 1.5px solid var(--intro-gold);
   box-shadow: var(--shadow);
   will-change: transform, opacity;
-  animation: launchLogoReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: launchLogoReveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Top Header */
@@ -339,6 +340,7 @@ a:focus-visible {
   max-width: min(52rem, 100%);
   margin: 0 auto;
   padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+  touch-action: pan-y;
 }
 
 .content-card {
@@ -363,10 +365,40 @@ a:focus-visible {
   }
 }
 
+@keyframes viewSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes viewSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .view-transition {
   min-width: 0;
   max-width: 100%;
   animation: viewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.view-transition[data-slide-dir="left"] {
+  animation: viewSlideFromRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.view-transition[data-slide-dir="right"] {
+  animation: viewSlideFromLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .card-header {

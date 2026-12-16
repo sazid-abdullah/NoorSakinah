@@ -6,6 +6,7 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
+  type TouchEvent,
 } from 'react';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
@@ -66,6 +67,7 @@ import { StudyView } from './views/StudyView';
 import { TodayView } from './views/TodayView';
 
 export type TabId = 'today' | 'quran' | 'hadith' | 'study' | 'settings';
+type TabSlideDir = 'left' | 'right' | 'none';
 
 export interface AppProps {
   fetchImpl?: typeof fetch;
@@ -445,6 +447,21 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     }
     return true;
   });
+  const [tabSlideDir, setTabSlideDir] = useState<TabSlideDir>('none');
+  const prevTabRef = useRef<TabId>(route.tab);
+  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+
+  const applyRoute = useCallback((nextRoute: ParsedRoute) => {
+    const prevIdx = VALID_TABS.indexOf(prevTabRef.current);
+    const nextIdx = VALID_TABS.indexOf(nextRoute.tab);
+    if (nextIdx > prevIdx) {
+      setTabSlideDir('left');
+    } else if (nextIdx < prevIdx) {
+      setTabSlideDir('right');
+    }
+    prevTabRef.current = nextRoute.tab;
+    setRoute(nextRoute);
+  }, []);
 
   useEffect(() => {
     if (!showLaunchIntro) {
@@ -457,7 +474,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     }
     const timer = window.setTimeout(() => {
       setShowLaunchIntro(false);
-    }, 1150);
+    }, 2350);
     return () => {
       window.clearTimeout(timer);
     };
@@ -471,7 +488,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   useEffect(() => {
     const onHashChange = () => {
       const nextRoute = parseRouteFromHash(window.location.hash);
-      setRoute(nextRoute);
+      applyRoute(nextRoute);
       if (nextRoute.tab !== 'quran' || nextRoute.surah === null) {
         setTafsirTarget(null);
       }
@@ -480,7 +497,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     return () => {
       window.removeEventListener('hashchange', onHashChange);
     };
-  }, []);
+  }, [applyRoute]);
 
   useEffect(() => {
     if (!bridge.isSupported()) {
@@ -655,20 +672,82 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     notifResumeTick,
   ]);
 
-  const navigateToTab = useCallback((tab: TabId) => {
-    const nextHash = `#/${tab}`;
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-    }
-    setRoute({
-      tab,
-      surah: null,
-      ayah: null,
-      hadithCollection: null,
-      hadithSection: null,
-      hadithNumber: null,
-    });
-    setTafsirTarget(null);
+  const navigateToTab = useCallback(
+    (tab: TabId) => {
+      const nextHash = `#/${tab}`;
+      if (window.location.hash !== nextHash) {
+        window.location.hash = nextHash;
+      }
+      applyRoute({
+        tab,
+        surah: null,
+        ayah: null,
+        hadithCollection: null,
+        hadithSection: null,
+        hadithNumber: null,
+      });
+      setTafsirTarget(null);
+    },
+    [applyRoute],
+  );
+
+  const handleMainTouchStart = useCallback(
+    (event: TouchEvent<HTMLElement>) => {
+      if (
+        event.touches.length !== 1 ||
+        aiOpen ||
+        tafsirTarget !== null ||
+        pendingBackup !== null ||
+        showLaunchIntro
+      ) {
+        swipeStartRef.current = null;
+        return;
+      }
+      if (
+        event.target instanceof Element &&
+        event.target.closest('input, textarea, select, [contenteditable="true"]') !== null
+      ) {
+        swipeStartRef.current = null;
+        return;
+      }
+      const touch = event.touches[0];
+      swipeStartRef.current = {
+        x: touch.clientX,
+        y: touch.clientY,
+        time: Date.now(),
+      };
+    },
+    [aiOpen, tafsirTarget, pendingBackup, showLaunchIntro],
+  );
+
+  const handleMainTouchEnd = useCallback(
+    (event: TouchEvent<HTMLElement>) => {
+      const start = swipeStartRef.current;
+      swipeStartRef.current = null;
+      if (!start || event.changedTouches.length !== 1) {
+        return;
+      }
+      const touch = event.changedTouches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      const elapsed = Date.now() - start.time;
+
+      if (elapsed > 700 || Math.abs(dx) < 60 || Math.abs(dx) <= Math.abs(dy) * 1.5) {
+        return;
+      }
+
+      const currentIdx = VALID_TABS.indexOf(activeTab);
+      if (dx < 0 && currentIdx < VALID_TABS.length - 1) {
+        navigateToTab(VALID_TABS[currentIdx + 1]);
+      } else if (dx > 0 && currentIdx > 0) {
+        navigateToTab(VALID_TABS[currentIdx - 1]);
+      }
+    },
+    [activeTab, navigateToTab],
+  );
+
+  const handleMainTouchCancel = useCallback(() => {
+    swipeStartRef.current = null;
   }, []);
 
   const handleSelectSurah = useCallback(
@@ -686,7 +765,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       if (window.location.hash !== nextHash) {
         window.location.hash = nextHash;
       }
-      setRoute({
+      applyRoute({
         tab: 'quran',
         surah,
         ayah: validAyah,
@@ -699,7 +778,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         setTafsirTarget(null);
       }
     },
-    [],
+    [applyRoute],
   );
 
   const handleSelectHadithCollection = useCallback(
@@ -708,7 +787,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       if (window.location.hash !== nextHash) {
         window.location.hash = nextHash;
       }
-      setRoute({
+      applyRoute({
         tab: 'hadith',
         surah: null,
         ayah: null,
@@ -717,7 +796,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         hadithNumber: null,
       });
     },
-    [],
+    [applyRoute],
   );
 
   const handleSelectHadithSection = useCallback(
@@ -750,7 +829,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
           window.location.hash = nextHash;
         }
       }
-      setRoute({
+      applyRoute({
         tab: 'hadith',
         surah: null,
         ayah: null,
@@ -760,7 +839,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       });
       setNavigationNonce((n) => n + 1);
     },
-    [],
+    [applyRoute],
   );
 
   const handleOpenTafsir = useCallback(
@@ -1178,7 +1257,12 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         </div>
       </header>
 
-      <main className="main-content">
+      <main
+        className="main-content"
+        onTouchStart={handleMainTouchStart}
+        onTouchEnd={handleMainTouchEnd}
+        onTouchCancel={handleMainTouchCancel}
+      >
         <section className="content-card" aria-labelledby="active-tab-title">
           <div className="card-header">
             <h1 id="active-tab-title" className="page-title">
@@ -1192,7 +1276,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
           <p className="page-description">{t(prefs.lang, currentTabMeta.descriptionKey)}</p>
 
-          <div key={activeTab} className="view-transition">
+          <div key={activeTab} className="view-transition" data-slide-dir={tabSlideDir}>
             {activeTab === 'today' && (
             <TodayView
               onOpenSurah={handleSelectSurah}
