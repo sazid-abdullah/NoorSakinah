@@ -998,126 +998,90 @@ describe('App', () => {
     }
   });
 
-  it('switches tabs on horizontal swipe with live drag, edge damping, snap-back, and ignores vertical scrolls or open drawers', () => {
+  it('pre-mounts neighbor slides on touchStart, switches tabs on scrollend, and locks swipe when drawers are open', () => {
     window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
     renderApp();
 
-    const main = screen.getByRole('main');
-    const getTrack = () => document.querySelector('.tab-carousel-track') as HTMLElement | null;
+    const viewport = document.querySelector('.tab-carousel-viewport') as HTMLElement | null;
+    expect(viewport).toBeTruthy();
+    expect(document.querySelector('.tab-carousel-track')).toBeNull();
+
+    const slides = viewport!.querySelectorAll('.tab-carousel-slide');
+    expect(slides).toHaveLength(5);
+
+    Object.defineProperty(viewport!, 'clientWidth', {
+      configurable: true,
+      value: 400,
+    });
 
     expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-    expect(getTrack()?.style.transform).toBe('translate3d(-0%, 0, 0)');
+    expect(viewport!.getAttribute('data-swipe-locked')).toBeNull();
+    expect(slides[1].querySelector('.tab-slide-preview')).toBeTruthy();
 
-    const swipeMain = (startX: number, startY: number, dx: number, dy: number) => {
-      fireEvent.touchStart(main, {
-        touches: [{ clientX: startX, clientY: startY }],
-      });
-      fireEvent.touchEnd(main, {
-        changedTouches: [{ clientX: startX + dx, clientY: startY + dy }],
-      });
-    };
+    // Touching the viewport pre-mounts the adjacent Quran tab with aria-hidden="true" and only one <h1>
+    fireEvent.touchStart(viewport!);
+    expect(slides[1].getAttribute('aria-hidden')).toBe('true');
+    expect(slides[1].querySelector('.tab-slide-preview')).toBeNull();
+    expect(slides[1].querySelector('span.page-title')?.textContent).toBe('Quran');
+    expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 
-    const parseDragOffsetPx = (transform: string): number => {
-      const match = /translate3d\(calc\(-?\d+%\s*\+\s*([-\d.]+)px\)/.exec(transform);
-      return match ? Number(match[1]) : 0;
-    };
+    // Scrolling to index 1 (scrollLeft = clientWidth) and firing scrollend activates Quran and clears premountNeighbors
+    viewport!.scrollLeft = 400;
+    fireEvent(viewport!, new Event('scrollend'));
 
-    // Live horizontal drag translates .tab-carousel-track in real time, and releasing a short drag (dx = -25) snaps back
-    fireEvent.touchStart(main, {
-      touches: [{ clientX: 200, clientY: 200 }],
-    });
-    fireEvent.touchMove(main, {
-      touches: [{ clientX: 175, clientY: 202 }],
-    });
-    const shortDragTransform = getTrack()?.style.transform ?? '';
-    expect(shortDragTransform).toContain('translate3d(calc(-0% + ');
-    expect(parseDragOffsetPx(shortDragTransform)).toBe(-25);
-
-    fireEvent.touchEnd(main, {
-      changedTouches: [{ clientX: 175, clientY: 202 }],
-    });
-    expect(window.location.hash).toBe('');
-    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-    expect(getTrack()?.style.transform).toBe('translate3d(-0%, 0, 0)');
-
-    // Edge rubber-band damping on Today (dragging past left edge dx = +100 vs in-bounds dx = -100)
-    fireEvent.touchStart(main, {
-      touches: [{ clientX: 150, clientY: 200 }],
-    });
-    fireEvent.touchMove(main, {
-      touches: [{ clientX: 250, clientY: 202 }],
-    });
-    const edgeDragMagnitude = Math.abs(parseDragOffsetPx(getTrack()?.style.transform ?? ''));
-    fireEvent.touchCancel(main);
-    expect(getTrack()?.style.transform).toBe('translate3d(-0%, 0, 0)');
-
-    fireEvent.touchStart(main, {
-      touches: [{ clientX: 250, clientY: 200 }],
-    });
-    fireEvent.touchMove(main, {
-      touches: [{ clientX: 150, clientY: 202 }],
-    });
-    const inBoundsDragMagnitude = Math.abs(parseDragOffsetPx(getTrack()?.style.transform ?? ''));
-    expect(edgeDragMagnitude).toBeGreaterThan(0);
-    expect(edgeDragMagnitude).toBeLessThan(inBoundsDragMagnitude);
-    fireEvent.touchCancel(main);
-    expect(getTrack()?.style.transform).toBe('translate3d(-0%, 0, 0)');
-
-    // Swipe left (dx = -100, dy = 8): today -> quran
-    swipeMain(220, 200, -100, 8);
     expect(window.location.hash).toBe('#/quran');
     expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
-    expect(getTrack()?.style.transform).toBe('translate3d(-100%, 0, 0)');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(slides[0].querySelector('.tab-slide-preview')).toBeTruthy();
+    expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
+    expect(viewport!.querySelectorAll('.tab-slide-preview')).toHaveLength(4);
 
-    // Swipe right (dx = 100, dy = 5): quran -> today
-    swipeMain(100, 200, 100, 5);
-    expect(window.location.hash).toBe('#/today');
-    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-    expect(getTrack()?.style.transform).toBe('translate3d(-0%, 0, 0)');
-
-    // Diagonal / vertical scroll (dx = -70, dy = 120): must NOT switch tabs
-    swipeMain(220, 200, -70, 120);
-    expect(window.location.hash).toBe('#/today');
-    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-
-    // Open AI drawer and swipe left: must NOT switch tabs while drawer is open
+    // Opening the AI drawer locks horizontal swipe via data-swipe-locked="true"
     fireEvent.click(screen.getByRole('button', { name: t('en', 'aiButtonAria') }));
     expect(screen.getByRole('dialog')).toBeTruthy();
-    swipeMain(220, 200, -100, 6);
-    expect(window.location.hash).toBe('#/today');
-    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+    expect(viewport!.getAttribute('data-swipe-locked')).toBe('true');
+
+    fireEvent.touchStart(viewport!);
+    expect(slides[0].querySelector('.tab-slide-preview')).toBeTruthy();
+    expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
   });
 
-  it('keeps the outgoing slide mounted during tab transitions and unmounts it after transitionend or the 300ms timer', () => {
+  it('scrolls the viewport on nav tab click and cleans up the outgoing slide after scrollend or the 300ms timer', () => {
     window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
     renderApp();
 
-    const track = document.querySelector('.tab-carousel-track') as HTMLElement | null;
-    expect(track).toBeTruthy();
-    expect(document.querySelectorAll('.tab-carousel-slide')).toHaveLength(5);
+    const viewport = document.querySelector('.tab-carousel-viewport') as HTMLElement | null;
+    expect(viewport).toBeTruthy();
+    expect(viewport!.querySelectorAll('.tab-carousel-slide')).toHaveLength(5);
     expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
+
+    Object.defineProperty(viewport!, 'clientWidth', {
+      configurable: true,
+      value: 400,
+    });
+    const scrollToSpy = vi.fn();
+    viewport!.scrollTo = scrollToSpy;
 
     const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
     fireEvent.click(within(primaryNav).getByRole('button', { name: 'Quran' }));
 
     expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(track?.style.transform).toBe('translate3d(-100%, 0, 0)');
+    expect(scrollToSpy).toHaveBeenCalledWith({ left: 400, behavior: 'smooth' });
 
     const outgoingAfterClick = document.querySelector('.tab-slide-outgoing');
     expect(outgoingAfterClick).toBeTruthy();
     expect(outgoingAfterClick?.querySelector('span.page-title')?.textContent).toBe('Today');
 
-    const transitionEndEvent = new Event('transitionend', { bubbles: true });
-    Object.defineProperty(transitionEndEvent, 'propertyName', { value: 'transform' });
-    fireEvent(track!, transitionEndEvent);
-
+    fireEvent(viewport!, new Event('scrollend'));
     expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
 
     vi.useFakeTimers();
     try {
       fireEvent.click(within(primaryNav).getByRole('button', { name: 'Hadith' }));
-      expect(track?.style.transform).toBe('translate3d(-200%, 0, 0)');
+      expect(scrollToSpy).toHaveBeenCalledWith({ left: 800, behavior: 'smooth' });
       expect(document.querySelector('.tab-slide-outgoing')).toBeTruthy();
 
       act(() => {

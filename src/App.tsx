@@ -6,7 +6,6 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
-  type TouchEvent,
 } from 'react';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
@@ -447,16 +446,14 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     return true;
   });
   const [settlingTab, setSettlingTab] = useState<TabId | null>(null);
-  const carouselTrackRef = useRef<HTMLDivElement | null>(null);
-  const isDraggingRef = useRef<boolean>(false);
+  const [premountNeighbors, setPremountNeighbors] = useState<boolean>(false);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const settleTimerRef = useRef<number | null>(null);
+  const scrollSettleTimerRef = useRef<number | null>(null);
+  const programmaticScrollRef = useRef<boolean>(false);
   const currentTabRef = useRef<TabId>(route.tab);
-  const swipeStartRef = useRef<{
-    startX: number;
-    startY: number;
-    time: number;
-    axis: 'pending' | 'horizontal' | 'vertical';
-  } | null>(null);
+  const swipeLocked =
+    aiOpen || tafsirTarget !== null || pendingBackup !== null || showLaunchIntro;
 
   const startTabSettle = useCallback((fromTab: TabId, toTab: TabId) => {
     if (fromTab === toTab) {
@@ -473,6 +470,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     setSettlingTab(fromTab);
     settleTimerRef.current = window.setTimeout(() => {
       setSettlingTab(null);
+      programmaticScrollRef.current = false;
       settleTimerRef.current = null;
     }, 300);
   }, []);
@@ -483,14 +481,20 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         window.clearTimeout(settleTimerRef.current);
         settleTimerRef.current = null;
       }
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
+      }
     };
   }, []);
 
   const applyRoute = useCallback(
-    (nextRoute: ParsedRoute) => {
+    (nextRoute: ParsedRoute, options?: { skipSettle?: boolean }) => {
       const fromTab = currentTabRef.current;
       if (nextRoute.tab !== fromTab) {
-        startTabSettle(fromTab, nextRoute.tab);
+        if (!options?.skipSettle) {
+          startTabSettle(fromTab, nextRoute.tab);
+        }
         if (window.scrollY > 0) {
           window.scrollTo?.(0, 0);
         }
@@ -712,168 +716,112 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   ]);
 
   const navigateToTab = useCallback(
-    (tab: TabId) => {
+    (tab: TabId, options?: { skipSettle?: boolean }) => {
       const nextHash = `#/${tab}`;
       if (window.location.hash !== nextHash) {
         window.location.hash = nextHash;
       }
-      applyRoute({
-        tab,
-        surah: null,
-        ayah: null,
-        hadithCollection: null,
-        hadithSection: null,
-        hadithNumber: null,
-      });
+      applyRoute(
+        {
+          tab,
+          surah: null,
+          ayah: null,
+          hadithCollection: null,
+          hadithSection: null,
+          hadithNumber: null,
+        },
+        options,
+      );
       setTafsirTarget(null);
     },
     [applyRoute],
   );
 
-  const handleMainTouchStart = useCallback(
-    (event: TouchEvent<HTMLElement>) => {
-      if (
-        event.touches.length !== 1 ||
-        aiOpen ||
-        tafsirTarget !== null ||
-        pendingBackup !== null ||
-        showLaunchIntro
-      ) {
-        swipeStartRef.current = null;
-        return;
-      }
-      if (
-        event.target instanceof Element &&
-        event.target.closest('input, textarea, select, [contenteditable="true"]') !== null
-      ) {
-        swipeStartRef.current = null;
-        return;
-      }
-      const touch = event.touches[0];
-      swipeStartRef.current = {
-        startX: touch.clientX,
-        startY: touch.clientY,
-        time: Date.now(),
-        axis: 'pending',
-      };
-    },
-    [aiOpen, tafsirTarget, pendingBackup, showLaunchIntro],
-  );
-
-  const handleMainTouchMove = useCallback(
-    (event: TouchEvent<HTMLElement>) => {
-      const swipe = swipeStartRef.current;
-      if (!swipe || event.touches.length !== 1) {
-        return;
-      }
-      const touch = event.touches[0];
-      const dx = touch.clientX - swipe.startX;
-      const dy = touch.clientY - swipe.startY;
-
-      if (swipe.axis === 'pending') {
-        if (Math.abs(dx) <= 10 && Math.abs(dy) <= 10) {
-          return;
-        }
-        swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'horizontal' : 'vertical';
-      }
-
-      if (swipe.axis !== 'horizontal') {
-        return;
-      }
-
-      const track = carouselTrackRef.current;
-      if (!track) {
-        return;
-      }
-
-      isDraggingRef.current = true;
-      const isPastEdge =
-        (dx > 0 && activeTabIndex === 0) ||
-        (dx < 0 && activeTabIndex === VALID_TABS.length - 1);
-      const maxDrag = track.parentElement?.clientWidth || 360;
-      const visualDx = isPastEdge
-        ? Math.max(-64, Math.min(64, dx * 0.25))
-        : Math.max(-maxDrag, Math.min(maxDrag, dx));
-
-      track.style.transition = 'none';
-      track.style.transform = `translate3d(calc(-${activeTabIndex * 100}% + ${visualDx}px), 0, 0)`;
-    },
-    [activeTabIndex],
-  );
-
-  const handleMainTouchEnd = useCallback(
-    (event: TouchEvent<HTMLElement>) => {
-      const swipe = swipeStartRef.current;
-      if (!swipe) {
-        return;
-      }
-      swipeStartRef.current = null;
-
-      const wasDragging = isDraggingRef.current;
-      isDraggingRef.current = false;
-      const track = carouselTrackRef.current;
-
-      if (swipe.axis === 'vertical' || event.changedTouches.length !== 1) {
-        if (wasDragging && track) {
-          track.style.transition = '';
-          track.style.transform = `translate3d(-${activeTabIndex * 100}%, 0, 0)`;
-        }
-        return;
-      }
-
-      const touch = event.changedTouches[0];
-      const dx = touch.clientX - swipe.startX;
-      const dy = touch.clientY - swipe.startY;
-      const elapsed = Date.now() - swipe.time;
-
-      const isStandardSwipe =
-        elapsed <= 700 && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5;
-      const isFastFlick =
-        swipe.axis === 'horizontal' &&
-        elapsed <= 260 &&
-        Math.abs(dx) >= 40 &&
-        Math.abs(dx) > Math.abs(dy) * 1.3;
-
-      const isValidSwipe = isStandardSwipe || isFastFlick;
-
-      if (!wasDragging && !isValidSwipe) {
-        return;
-      }
-
-      if (track) {
-        track.style.transition = '';
-      }
-
-      if (isValidSwipe) {
-        if (dx < 0 && activeTabIndex < VALID_TABS.length - 1) {
-          navigateToTab(VALID_TABS[activeTabIndex + 1]);
-          return;
-        }
-        if (dx > 0 && activeTabIndex > 0) {
-          navigateToTab(VALID_TABS[activeTabIndex - 1]);
-          return;
-        }
-      }
-
-      if (track) {
-        track.style.transform = `translate3d(-${activeTabIndex * 100}%, 0, 0)`;
-      }
-    },
-    [activeTabIndex, navigateToTab],
-  );
-
-  const handleMainTouchCancel = useCallback(() => {
-    swipeStartRef.current = null;
-    if (!isDraggingRef.current) {
+  const syncScrollToTab = useCallback((index: number, behavior: ScrollBehavior) => {
+    const viewport = viewportRef.current;
+    if (!viewport || viewport.clientWidth <= 0) {
       return;
     }
-    isDraggingRef.current = false;
-    const track = carouselTrackRef.current;
-    if (track) {
-      track.style.transition = '';
-      track.style.transform = `translate3d(-${activeTabIndex * 100}%, 0, 0)`;
+    const left = index * viewport.clientWidth;
+    if (Math.abs(viewport.scrollLeft - left) <= 1) {
+      return;
     }
-  }, [activeTabIndex]);
+    programmaticScrollRef.current = true;
+    if (typeof viewport.scrollTo === 'function') {
+      viewport.scrollTo({ left, behavior });
+    } else {
+      viewport.scrollLeft = left;
+    }
+  }, []);
+
+  useEffect(() => {
+    const behavior: ScrollBehavior =
+      settlingTab !== null && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'smooth'
+        : 'auto';
+    syncScrollToTab(activeTabIndex, behavior);
+  }, [activeTabIndex, syncScrollToTab]);
+
+  const handleViewportScrollSettled = useCallback(() => {
+    if (scrollSettleTimerRef.current !== null) {
+      window.clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    const wasProgrammatic = programmaticScrollRef.current;
+    programmaticScrollRef.current = false;
+    setPremountNeighbors(false);
+    setSettlingTab(null);
+
+    if (wasProgrammatic || swipeLocked) {
+      return;
+    }
+
+    const viewport = viewportRef.current;
+    if (!viewport || viewport.clientWidth <= 0) {
+      return;
+    }
+    const snappedIdx = Math.max(
+      0,
+      Math.min(VALID_TABS.length - 1, Math.round(viewport.scrollLeft / viewport.clientWidth)),
+    );
+    const snappedTab = VALID_TABS[snappedIdx];
+    if (snappedTab !== currentTabRef.current) {
+      navigateToTab(snappedTab, { skipSettle: true });
+    }
+  }, [navigateToTab, swipeLocked]);
+
+  const handleViewportScroll = useCallback(() => {
+    if (scrollSettleTimerRef.current !== null) {
+      window.clearTimeout(scrollSettleTimerRef.current);
+    }
+    scrollSettleTimerRef.current = window.setTimeout(() => {
+      scrollSettleTimerRef.current = null;
+      handleViewportScrollSettled();
+    }, 140);
+  }, [handleViewportScrollSettled]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) {
+      return;
+    }
+    viewport.addEventListener('scrollend', handleViewportScrollSettled);
+    return () => {
+      viewport.removeEventListener('scrollend', handleViewportScrollSettled);
+    };
+  }, [handleViewportScrollSettled]);
+
+  const handleViewportTouchStart = useCallback(() => {
+    if (swipeLocked) {
+      return;
+    }
+    programmaticScrollRef.current = false;
+    setPremountNeighbors(true);
+  }, [swipeLocked]);
 
   const handleSelectSurah = useCallback(
     (surah: number | null, ayah: number | null = null) => {
@@ -1380,47 +1328,30 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         </div>
       </header>
 
-      <main
-        className="main-content"
-        onTouchStart={handleMainTouchStart}
-        onTouchMove={handleMainTouchMove}
-        onTouchEnd={handleMainTouchEnd}
-        onTouchCancel={handleMainTouchCancel}
-      >
-        <div className="tab-carousel-viewport">
-          <div
-            ref={carouselTrackRef}
-            className="tab-carousel-track"
-            style={{ transform: `translate3d(-${activeTabIndex * 100}%, 0, 0)` }}
-            onTransitionEnd={(event) => {
-              if (
-                event.target === event.currentTarget &&
-                event.propertyName === 'transform' &&
-                settlingTab !== null
-              ) {
-                if (settleTimerRef.current !== null) {
-                  window.clearTimeout(settleTimerRef.current);
-                  settleTimerRef.current = null;
-                }
-                setSettlingTab(null);
-              }
-            }}
-          >
-            {TABS.map((tabMeta) => {
-              const isActive = tabMeta.id === activeTab;
-              const isOutgoing = !isActive && tabMeta.id === settlingTab;
+      <main className="main-content">
+        <div
+          ref={viewportRef}
+          className="tab-carousel-viewport"
+          data-swipe-locked={swipeLocked ? 'true' : undefined}
+          onTouchStart={handleViewportTouchStart}
+          onScroll={handleViewportScroll}
+        >
+          {TABS.map((tabMeta, idx) => {
+            const isActive = tabMeta.id === activeTab;
+            const isOutgoing = !isActive && tabMeta.id === settlingTab;
+            const isNeighbor = premountNeighbors && Math.abs(idx - activeTabIndex) === 1;
 
-              return (
-                <div
-                  key={tabMeta.id}
-                  className="tab-carousel-slide"
-                  aria-hidden={!isActive ? 'true' : undefined}
-                >
-                  {isActive || isOutgoing ? (
-                    <section
-                      className={isActive ? 'content-card' : 'content-card tab-slide-outgoing'}
-                      aria-labelledby={isActive ? 'active-tab-title' : undefined}
-                    >
+            return (
+              <div
+                key={tabMeta.id}
+                className="tab-carousel-slide"
+                aria-hidden={!isActive ? 'true' : undefined}
+              >
+                {isActive || isOutgoing || isNeighbor ? (
+                  <section
+                    className={isOutgoing ? 'content-card tab-slide-outgoing' : 'content-card'}
+                    aria-labelledby={isActive ? 'active-tab-title' : undefined}
+                  >
                       <div className="card-header">
                         {isActive ? (
                           <h1 id="active-tab-title" className="page-title">
@@ -1920,19 +1851,18 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
               </div>
             </div>
           )}
-                    </section>
-                  ) : (
-                    <div className="content-card tab-slide-preview">
-                      <div className="tab-preview-bar tab-preview-bar-title" />
-                      <div className="tab-preview-bar tab-preview-bar-subtitle" />
-                      <div className="tab-preview-block" />
-                      <div className="tab-preview-block tab-preview-block-short" />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  </section>
+                ) : (
+                  <div className="content-card tab-slide-preview">
+                    <div className="tab-preview-bar tab-preview-bar-title" />
+                    <div className="tab-preview-bar tab-preview-bar-subtitle" />
+                    <div className="tab-preview-block" />
+                    <div className="tab-preview-block tab-preview-block-short" />
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </main>
 
