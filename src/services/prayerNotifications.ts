@@ -454,6 +454,17 @@ export function createPrayerNotificationBridge(
   const promptTimeoutMs = explicitTimeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS;
 
   let pluginPromise: Promise<NativePluginBox | null> | null = null;
+  let opSeq = 0;
+  let opQueue: Promise<void> = Promise.resolve();
+
+  const enqueue = <T,>(task: () => Promise<T>): Promise<T> => {
+    const run = opQueue.then(task, task);
+    opQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
 
   const getNativePlugin = (): Promise<NativePluginBox | null> => {
     if (!pluginPromise) {
@@ -515,93 +526,105 @@ export function createPrayerNotificationBridge(
       }
     },
 
-    async cancelAllPrayerNotifications() {
+    cancelAllPrayerNotifications() {
       if (!isNative()) {
-        return;
+        return Promise.resolve();
       }
-      try {
-        const box = await getNativePlugin();
-        if (!box) {
-          return;
+      opSeq += 1;
+      return enqueue(async () => {
+        try {
+          const box = await getNativePlugin();
+          if (!box) {
+            return;
+          }
+          await cancelOwnedNotifications(box.plugin);
+        } catch {
+          // Safe no-op fallback if native plugin throws.
         }
-        await cancelOwnedNotifications(box.plugin);
-      } catch {
-        // Safe no-op fallback if native plugin throws.
-      }
+      });
     },
 
-    async syncPrayerNotifications(
-      schedules,
-      prefs,
-      lang,
-      now = new Date(),
-    ) {
+    syncPrayerNotifications(schedules, prefs, lang, now = new Date()) {
       if (!isNative()) {
-        return { scheduledCount: 0, permission: 'unsupported' };
+        return Promise.resolve({ scheduledCount: 0, permission: 'unsupported' });
       }
 
-      let currentPermission: PrayerNotificationPermission = 'unsupported';
-      try {
-        const box = await getNativePlugin();
-        if (!box) {
-          return { scheduledCount: 0, permission: 'unsupported' };
-        }
-        const { plugin } = box;
-
-        const safePrefs = sanitizePrayerNotifPrefs(prefs);
-        const status = await plugin.checkPermissions();
-        currentPermission = mapPermissionState(status?.display);
-
-        if (!safePrefs.enabled || currentPermission !== 'granted') {
-          await cancelOwnedNotifications(plugin);
+      const mySeq = ++opSeq;
+      return enqueue(async () => {
+        let currentPermission: PrayerNotificationPermission = 'unsupported';
+        if (mySeq !== opSeq) {
           return { scheduledCount: 0, permission: currentPermission };
         }
-
         try {
-          await plugin.createChannel({
-            id: PRAYER_NOTIF_CHANNEL_ID,
-            name: 'Prayer Times',
-            description: 'Daily Salat reminders',
-            importance: 4,
-          });
+          const box = await getNativePlugin();
+          if (!box) {
+            return { scheduledCount: 0, permission: 'unsupported' };
+          }
+          const { plugin } = box;
+
+          const safePrefs = sanitizePrayerNotifPrefs(prefs);
+          const status = await plugin.checkPermissions();
+          currentPermission = mapPermissionState(status?.display);
+
+          if (mySeq !== opSeq) {
+            return { scheduledCount: 0, permission: currentPermission };
+          }
+
+          if (!safePrefs.enabled || currentPermission !== 'granted') {
+            await cancelOwnedNotifications(plugin);
+            return { scheduledCount: 0, permission: currentPermission };
+          }
+
+          try {
+            await plugin.createChannel({
+              id: PRAYER_NOTIF_CHANNEL_ID,
+              name: 'Prayer Times',
+              description: 'Daily Salat reminders',
+              importance: 4,
+            });
+          } catch {
+            // Channel creation is Android-only; ignore errors on other platforms.
+          }
+
+          await cancelOwnedNotifications(plugin);
+
+          if (mySeq !== opSeq) {
+            return { scheduledCount: 0, permission: currentPermission };
+          }
+
+          const upcoming = buildUpcomingPrayerNotifications(
+            schedules,
+            safePrefs,
+            lang,
+            now,
+          );
+
+          if (upcoming.length > 0) {
+            await plugin.schedule({
+              notifications: upcoming.map((item) => ({
+                id: item.id,
+                title: item.title,
+                body: item.body,
+                channelId: PRAYER_NOTIF_CHANNEL_ID,
+                schedule: {
+                  at: item.fireAt,
+                  allowWhileIdle: true,
+                },
+              })),
+            });
+          }
+
+          return {
+            scheduledCount: upcoming.length,
+            permission: 'granted',
+          };
         } catch {
-          // Channel creation is Android-only; ignore errors on other platforms.
+          return {
+            scheduledCount: 0,
+            permission: currentPermission,
+          };
         }
-
-        await cancelOwnedNotifications(plugin);
-
-        const upcoming = buildUpcomingPrayerNotifications(
-          schedules,
-          safePrefs,
-          lang,
-          now,
-        );
-
-        if (upcoming.length > 0) {
-          await plugin.schedule({
-            notifications: upcoming.map((item) => ({
-              id: item.id,
-              title: item.title,
-              body: item.body,
-              channelId: PRAYER_NOTIF_CHANNEL_ID,
-              schedule: {
-                at: item.fireAt,
-                allowWhileIdle: true,
-              },
-            })),
-          });
-        }
-
-        return {
-          scheduledCount: upcoming.length,
-          permission: 'granted',
-        };
-      } catch {
-        return {
-          scheduledCount: 0,
-          permission: currentPermission,
-        };
-      }
+      });
     },
   };
 }

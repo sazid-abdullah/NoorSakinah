@@ -57,9 +57,16 @@ function openOfflineDb(): Promise<IDBDatabase> {
     return Promise.reject(new Error('IndexedDB is unavailable in this environment.'));
   }
 
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = globalThis.indexedDB.open(DB_NAME, DB_VERSION);
+  let request: IDBOpenDBRequest;
+  try {
+    request = globalThis.indexedDB.open(DB_NAME, DB_VERSION);
+  } catch (err) {
+    dbPromise = null;
+    return Promise.reject(err);
+  }
 
+  let settled = false;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -76,8 +83,10 @@ function openOfflineDb(): Promise<IDBDatabase> {
             if (!cursor) {
               return;
             }
-            const record = cursor.value as OfflinePackRecord;
-            metaStore.put(toPackSummary(record));
+            const record = cursor.value as OfflinePackRecord | null | undefined;
+            if (record && typeof record.id === 'string' && record.id.trim().length > 0) {
+              metaStore.put(toPackSummary(record));
+            }
             cursor.continue();
           };
         }
@@ -86,29 +95,48 @@ function openOfflineDb(): Promise<IDBDatabase> {
 
     request.onsuccess = () => {
       const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
       cachedDb = db;
       db.onversionchange = () => {
         closeOfflineDb();
       };
       db.onclose = () => {
-        cachedDb = null;
-        dbPromise = null;
+        if (cachedDb === db) {
+          cachedDb = null;
+          dbPromise = null;
+        }
       };
       resolve(db);
     };
 
     request.onerror = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       dbPromise = null;
       reject(request.error ?? new Error('Failed to open offline IndexedDB.'));
     };
 
     request.onblocked = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       dbPromise = null;
       reject(new Error('Opening offline IndexedDB was blocked.'));
     };
   });
 
-  return dbPromise;
+  if (!settled) {
+    dbPromise = pending;
+  }
+
+  return pending;
 }
 
 /**
@@ -163,13 +191,28 @@ function runWriteTransaction(
   );
 }
 
-/**
- * Verifies SHA-256 (when `expectedSha256` is provided), parses `rawPayload`,
- * and persists the verified pack into IndexedDB. Never writes on hash or parse failure.
- */
-export async function saveVerifiedPack<T = unknown>(
+function isValidPackRecord<T>(
+  record: unknown,
+  expectedId: string,
+): record is OfflinePackRecord<T> {
+  if (!record || typeof record !== 'object') {
+    return false;
+  }
+  const candidate = record as Partial<OfflinePackRecord<T>>;
+  return (
+    candidate.id === expectedId &&
+    typeof candidate.sha256 === 'string' &&
+    candidate.sha256.trim().length > 0 &&
+    typeof candidate.byteSize === 'number' &&
+    Number.isFinite(candidate.byteSize) &&
+    candidate.data !== undefined &&
+    candidate.data !== null
+  );
+}
+
+async function prepareVerifiedPack<T = unknown>(
   input: SaveVerifiedPackInput<T>,
-): Promise<OfflinePackRecord<T>> {
+): Promise<{ record: OfflinePackRecord<T>; summary: OfflinePackSummary }> {
   if (!input.id || input.id.trim().length === 0) {
     throw new Error('Pack id must be a non-empty string.');
   }
@@ -196,7 +239,17 @@ export async function saveVerifiedPack<T = unknown>(
     updatedAt: Date.now(),
     data,
   };
-  const summary = toPackSummary(record);
+  return { record, summary: toPackSummary(record) };
+}
+
+/**
+ * Verifies SHA-256 (when `expectedSha256` is provided), parses `rawPayload`,
+ * and persists the verified pack into IndexedDB. Never writes on hash or parse failure.
+ */
+export async function saveVerifiedPack<T = unknown>(
+  input: SaveVerifiedPackInput<T>,
+): Promise<OfflinePackRecord<T>> {
+  const { record, summary } = await prepareVerifiedPack(input);
 
   await runWriteTransaction((packsStore, metaStore) => {
     packsStore.put(record);
@@ -207,7 +260,29 @@ export async function saveVerifiedPack<T = unknown>(
 }
 
 /**
- * Retrieves a stored offline pack by id, or null if not found.
+ * Verifies SHA-256 and parses `rawPayload` first (always propagating validation,
+ * IntegrityError, and parse errors), then attempts best-effort IndexedDB persistence
+ * while returning the verified in-memory record even if storage fails.
+ */
+export async function verifyAndTrySavePack<T = unknown>(
+  input: SaveVerifiedPackInput<T>,
+): Promise<OfflinePackRecord<T>> {
+  const { record, summary } = await prepareVerifiedPack(input);
+
+  try {
+    await runWriteTransaction((packsStore, metaStore) => {
+      packsStore.put(record);
+      metaStore.put(summary);
+    });
+  } catch {
+    // Best-effort offline caching: ignore quota/IDB write failures after verification succeeds.
+  }
+
+  return record;
+}
+
+/**
+ * Retrieves a stored offline pack by id, or null if not found or malformed.
  */
 export async function getPack<T = unknown>(
   id: string,
@@ -215,10 +290,38 @@ export async function getPack<T = unknown>(
   if (!id || id.trim().length === 0) {
     return null;
   }
-  const result = await runReadRequest<OfflinePackRecord<T> | undefined>((store) =>
-    store.get(id),
-  );
-  return result ?? null;
+  const result = await runReadRequest<unknown>((store) => store.get(id));
+  if (result === undefined) {
+    return null;
+  }
+  if (!isValidPackRecord<T>(result, id)) {
+    void deletePack(id).catch(() => {});
+    return null;
+  }
+  return result;
+}
+
+/**
+ * Resiliently retrieves a stored offline pack by id, catching IDB/read errors and
+ * optionally validating the `data` payload shape (evicting invalid entries).
+ */
+export async function tryGetPack<T = unknown>(
+  id: string,
+  isValidData?: (data: unknown) => data is T,
+): Promise<OfflinePackRecord<T> | null> {
+  try {
+    const record = await getPack<T>(id);
+    if (!record) {
+      return null;
+    }
+    if (isValidData && !isValidData(record.data)) {
+      void deletePack(id).catch(() => {});
+      return null;
+    }
+    return record;
+  } catch {
+    return null;
+  }
 }
 
 /**

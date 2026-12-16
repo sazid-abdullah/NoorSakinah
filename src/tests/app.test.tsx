@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { t } from '../i18n/translations';
+import { MAX_BACKUP_BYTES } from '../services/backup';
 import { clearAllPacks } from '../services/offlineDb';
 import {
   AUDIO_STORAGE_KEY,
@@ -179,6 +181,10 @@ describe('App', () => {
     document.documentElement.removeAttribute('data-theme');
     document.documentElement.lang = '';
     await clearAllPacks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('renders header logo, localized app name, and defaults to Today tab', () => {
@@ -557,5 +563,351 @@ describe('App', () => {
         Reflect.deleteProperty(navigator, 'clipboard');
       }
     }
+  });
+
+  it('parses and resolves fractional hadith deep-links (#/hadith/muslim/h/8.1 and #/hadith/muslim/1/8.1)', async () => {
+    expect(parseRouteFromHash('#/hadith/muslim/h/8.1')).toEqual({
+      tab: 'hadith',
+      surah: null,
+      ayah: null,
+      hadithCollection: 'muslim',
+      hadithSection: null,
+      hadithNumber: 8.1,
+    });
+
+    expect(parseRouteFromHash('#/hadith/muslim/1/8.1')).toEqual({
+      tab: 'hadith',
+      surah: null,
+      ayah: null,
+      hadithCollection: 'muslim',
+      hadithSection: 1,
+      hadithNumber: 8.1,
+    });
+
+    const fractionalFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/info.json')) {
+        return new Response(
+          JSON.stringify({
+            muslim: {
+              metadata: {
+                sections: { '1': 'The Book of Faith' },
+                section_details: {
+                  '1': { hadithnumber_first: 8, hadithnumber_last: 222 },
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/eng-muslim/sections/1.min.json')) {
+        return new Response(
+          JSON.stringify({
+            metadata: { section: { '1': 'The Book of Faith' } },
+            hadiths: [
+              {
+                hadithnumber: 8.1,
+                arabicnumber: 8.1,
+                text: 'Fractional Muslim hadith 8.1 narration.',
+                grades: [],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/ara-muslim/sections/1.min.json')) {
+        return new Response(
+          JSON.stringify({
+            metadata: { section: { '1': 'الإيمان' } },
+            hadiths: [{ hadithnumber: 8.1, arabicnumber: 8.1, text: 'حديث الإيمان' }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    window.location.hash = '#/hadith/muslim/h/8.1';
+    renderApp(fractionalFetch);
+
+    await waitFor(() => {
+      expect(screen.getByText('Fractional Muslim hadith 8.1 narration.')).toBeTruthy();
+    });
+    expect(window.location.hash).toBe('#/hadith/muslim/1/8.1');
+    const item = document.querySelector('li[data-hadith-number="8.1"]');
+    expect(item?.getAttribute('data-highlighted')).toBe('true');
+  });
+
+  it('auto-resolving #/hadith/bukhari/h/2057 uses history.replaceState and re-opens cleanly after switching EN -> BN', async () => {
+    const bukhari2057Fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/info.json')) {
+        return new Response(
+          JSON.stringify({
+            bukhari: {
+              metadata: {
+                sections: { '34': 'Sales and Trade' },
+                section_details: {
+                  '34': { hadithnumber_first: 2047, hadithnumber_last: 2238 },
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/eng-bukhari/sections/34.min.json')) {
+        return new Response(
+          JSON.stringify({
+            metadata: { section: { '34': 'Sales and Trade' } },
+            hadiths: [
+              {
+                hadithnumber: 2057,
+                arabicnumber: 2057,
+                text: 'English Bukhari 2057 narration.',
+                grades: [],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/ben-bukhari/sections/34.min.json')) {
+        return new Response(
+          JSON.stringify({
+            metadata: { section: { '34': 'ক্রয়-বিক্রয়' } },
+            hadiths: [
+              {
+                hadithnumber: 2057,
+                arabicnumber: 2057,
+                text: 'বাংলা বুখারী ২০৫৭ হাদিস।',
+                grades: [],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/ara-bukhari/sections/34.min.json')) {
+        return new Response(
+          JSON.stringify({
+            metadata: { section: { '34': 'البيوع' } },
+            hadiths: [{ hadithnumber: 2057, arabicnumber: 2057, text: 'البيعان بالخيار' }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+    window.location.hash = '#/hadith/bukhari/h/2057';
+    renderApp(bukhari2057Fetch);
+
+    await waitFor(() => {
+      expect(screen.getByText('English Bukhari 2057 narration.')).toBeTruthy();
+    });
+    expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '#/hadith/bukhari/34/2057');
+    expect(window.location.hash).toBe('#/hadith/bukhari/34/2057');
+    expect(
+      document.querySelector('li[data-hadith-number="2057"]')?.getAttribute('data-highlighted'),
+    ).toBe('true');
+
+    // Switch EN -> BN
+    fireEvent.click(screen.getByRole('button', { name: 'Switch language' }));
+    await waitFor(() => {
+      expect(screen.getByText('বাংলা বুখারী ২০৫৭ হাদিস।')).toBeTruthy();
+    });
+
+    // Re-open the exact same citation (#/hadith/bukhari/h/2057) after switching to BN
+    replaceStateSpy.mockClear();
+    window.location.hash = '#/hadith/bukhari/h/2057';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/hadith/bukhari/34/2057');
+      expect(screen.getByText('বাংলা বুখারী ২০৫৭ হাদিস।')).toBeTruthy();
+    });
+    expect(replaceStateSpy).toHaveBeenCalledWith(null, '', '#/hadith/bukhari/34/2057');
+    expect(
+      document.querySelector('li[data-hadith-number="2057"]')?.getAttribute('data-highlighted'),
+    ).toBe('true');
+  });
+
+  it('falls back to document.execCommand("copy") when navigator.clipboard is unavailable', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    const execCommandMock = vi.fn().mockReturnValue(true);
+
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      writable: true,
+      value: execCommandMock,
+    });
+
+    try {
+      window.location.hash = '#/settings';
+      renderApp();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+
+      await waitFor(() => {
+        expect(execCommandMock).toHaveBeenCalledWith('copy');
+      });
+      expect(screen.getByRole('status').textContent).toContain(
+        t('en', 'backupCopiedNotice'),
+      );
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+      if (originalExecCommand) {
+        Object.defineProperty(document, 'execCommand', originalExecCommand);
+      } else {
+        Reflect.deleteProperty(document, 'execCommand');
+      }
+    }
+  });
+
+  it('handles Download Backup in Capacitor Android WebView via navigator.share and falls back to clipboard copy without blob download', async () => {
+    const win = window as Window & { Capacitor?: { isNativePlatform?: () => boolean } };
+    const originalCapacitor = Object.getOwnPropertyDescriptor(window, 'Capacitor');
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+    const originalCanShare = Object.getOwnPropertyDescriptor(navigator, 'canShare');
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const createObjectURLSpy = vi.fn().mockReturnValue('blob:mock');
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectURLSpy,
+    });
+
+    try {
+      window.location.hash = '#/settings';
+      const view = renderApp();
+
+      // Simulate Capacitor Android WebView after initial mount
+      Object.defineProperty(window, 'Capacitor', {
+        configurable: true,
+        writable: true,
+        value: { isNativePlatform: () => true },
+      });
+
+      // 1. With navigator.share available
+      const shareMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        writable: true,
+        value: shareMock,
+      });
+      Object.defineProperty(navigator, 'canShare', {
+        configurable: true,
+        writable: true,
+        value: vi.fn().mockReturnValue(true),
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Download Backup (.json)' }));
+
+      await waitFor(() => {
+        expect(shareMock).toHaveBeenCalledTimes(1);
+      });
+      expect(createObjectURLSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole('status').textContent).toContain(
+        t('en', 'backupExportedNotice'),
+      );
+
+      // 2. Without navigator.share -> falls back to clipboard copy
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: writeTextMock },
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Download Backup (.json)' }));
+
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      expect(createObjectURLSpy).not.toHaveBeenCalled();
+      expect(screen.getByRole('status').textContent).toContain(
+        t('en', 'backupCopiedNotice'),
+      );
+      expect(screen.getByRole('status').textContent).not.toContain(
+        t('en', 'backupExportedNotice'),
+      );
+
+      // Restore window.Capacitor before unmount so cleanup stays on web mode
+      if (originalCapacitor) {
+        Object.defineProperty(window, 'Capacitor', originalCapacitor);
+      } else {
+        delete win.Capacitor;
+      }
+      view.unmount();
+    } finally {
+      if (originalCapacitor) {
+        Object.defineProperty(window, 'Capacitor', originalCapacitor);
+      } else {
+        delete win.Capacitor;
+      }
+      if (originalShare) {
+        Object.defineProperty(navigator, 'share', originalShare);
+      } else {
+        Reflect.deleteProperty(navigator, 'share');
+      }
+      if (originalCanShare) {
+        Object.defineProperty(navigator, 'canShare', originalCanShare);
+      } else {
+        Reflect.deleteProperty(navigator, 'canShare');
+      }
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+      if (originalCreateObjectURL) {
+        Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+      }
+    }
+  });
+
+  it('rejects oversized backup files before reading them into memory', async () => {
+    window.location.hash = '#/settings';
+    renderApp();
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).toBeTruthy();
+
+    const oversizedFile = new File(['{}'], 'huge.json', { type: 'application/json' });
+    Object.defineProperty(oversizedFile, 'size', { value: MAX_BACKUP_BYTES + 1 });
+    const textSpy = vi.fn().mockResolvedValue('{}');
+    Object.defineProperty(oversizedFile, 'text', { value: textSpy });
+
+    fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(
+        t('en', 'backupErrorTooLarge'),
+      );
+    });
+    expect(textSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

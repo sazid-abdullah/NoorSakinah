@@ -21,7 +21,12 @@ import {
   stripHtmlToSafeText,
 } from '../services/contentRegistry';
 import { IntegrityError, sha256Hex } from '../services/integrity';
-import { clearAllPacks, closeOfflineDb, listPacks } from '../services/offlineDb';
+import {
+  clearAllPacks,
+  closeOfflineDb,
+  getPack,
+  listPacks,
+} from '../services/offlineDb';
 import {
   assertValidSurahNumber,
   fetchSurahInfo,
@@ -105,6 +110,7 @@ describe('quranApi cache-first verified service', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     closeOfflineDb();
   });
 
@@ -502,7 +508,7 @@ describe('quranApi cache-first verified service', () => {
       expectedSha256: '0'.repeat(64),
     });
     expect(bnRes1.fromCache).toBe(false);
-    expect(bnRes1.packId).toBe(buildSurahInfoPackId(2, 'bn'));
+    expect(bnRes1.packId).toBe(buildSurahInfoPackId(2, 'en'));
     expect(bnRes1.data).toEqual({
       surah: 2,
       shortText: 'English fallback short summary.',
@@ -534,11 +540,106 @@ describe('quranApi cache-first verified service', () => {
     });
 
     const bnRes2 = await fetchSurahInfo(3, 'bn', { fetchImpl: bnFallbackOnEmpty });
+    expect(bnRes2.packId).toBe(buildSurahInfoPackId(3, 'en'));
     expect(bnRes2.data).toEqual({
       surah: 3,
       shortText: 'Surah Al-Imran summary.',
       text: '',
       source: 'Quran Foundation',
     });
+  });
+
+  it('fetchSurahInfo BN->EN fallback stores under en packId and leaves bn unpoisoned so BN succeeds on recovery', async () => {
+    const failingBnFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/chapters/4/info?language=bn')) {
+        return jsonResponse({ error: 'temporarily unavailable' }, 503);
+      }
+      if (url.includes('/chapters/4/info?language=en')) {
+        return jsonResponse({
+          chapter_info: {
+            short_text: 'English intro for An-Nisa.',
+            text: 'Full English text.',
+            source: 'Maududi',
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const fallbackRes = await fetchSurahInfo(4, 'bn', { fetchImpl: failingBnFetch });
+    expect(fallbackRes.fromCache).toBe(false);
+    expect(fallbackRes.packId).toBe(buildSurahInfoPackId(4, 'en'));
+    expect(fallbackRes.data.shortText).toBe('English intro for An-Nisa.');
+
+    // Bangla cache key must remain empty; English cache key holds the fallback
+    await expect(getPack(buildSurahInfoPackId(4, 'bn'))).resolves.toBeNull();
+    const cachedEn = await getPack(buildSurahInfoPackId(4, 'en'));
+    expect(cachedEn).not.toBeNull();
+    expect(cachedEn?.lang).toBe('en');
+
+    // When BN recovers later, requesting BN fetches and caches real Bangla content
+    const recoveredBnFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/chapters/4/info?language=bn')) {
+        return jsonResponse({
+          chapter_info: {
+            short_text: 'সূরা আন-নিসার সংক্ষিপ্ত পরিচিতি।',
+            text: 'বিস্তারিত বাংলা পরিচিতি।',
+            source: 'তাফসীর',
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const recoveredRes = await fetchSurahInfo(4, 'bn', { fetchImpl: recoveredBnFetch });
+    expect(recoveredRes.fromCache).toBe(false);
+    expect(recoveredRes.packId).toBe(buildSurahInfoPackId(4, 'bn'));
+    expect(recoveredRes.data.shortText).toBe('সূরা আন-নিসার সংক্ষিপ্ত পরিচিতি।');
+  });
+
+  it('online Quran reads succeed gracefully when IndexedDB throws', async () => {
+    closeOfflineDb();
+    vi.spyOn(globalThis.indexedDB, 'open').mockImplementation(() => {
+      throw new Error('IndexedDB disabled in private mode');
+    });
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/chapters?language=en')) {
+        return jsonResponse({
+          chapters: [
+            {
+              id: 1,
+              name_arabic: 'الفاتحة',
+              name_simple: 'Al-Fatihah',
+              translated_name: { name: 'The Opener' },
+              revelation_place: 'makkah',
+              verses_count: 7,
+            },
+          ],
+        });
+      }
+      if (url.includes('/chapters/1/info?language=en')) {
+        return jsonResponse({
+          chapter_info: {
+            short_text: 'Opening surah',
+            text: 'Full text',
+            source: 'Source',
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const listRes = await fetchSurahList({ fetchImpl: fetchMock });
+    expect(listRes.fromCache).toBe(false);
+    expect(listRes.data).toHaveLength(1);
+    expect(listRes.data[0]?.nameSimple).toBe('Al-Fatihah');
+
+    const infoRes = await fetchSurahInfo(1, 'en', { fetchImpl: fetchMock });
+    expect(infoRes.fromCache).toBe(false);
+    expect(infoRes.data.shortText).toBe('Opening surah');
   });
 });

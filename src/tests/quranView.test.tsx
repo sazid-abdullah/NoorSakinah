@@ -616,4 +616,96 @@ describe('QuranView', () => {
       });
     }
   });
+
+  it('re-scrolls to targetAyah after language/script switches load and when navigationNonce increments', async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    let resolveBn!: (res: Response) => void;
+    const bnPromise = new Promise<Response>((resolve) => {
+      resolveBn = resolve;
+    });
+
+    const baseFetch = createMockFetch();
+    const deferredFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/editions/ben-muhiuddinkhan/1.min.json')) {
+        return bnPromise;
+      }
+      return baseFetch(input, init);
+    });
+
+    try {
+      const view = render(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <AudioPlayerProvider createAudio={createFakeAudio}>
+              <QuranWithPrefsControls
+                selectedSurah={1}
+                targetAyah={1}
+                navigationNonce={0}
+                fetchImpl={deferredFetch}
+              />
+            </AudioPlayerProvider>
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+
+      await screen.findByText(
+        'In the name of Allah, the Entirely Merciful, the Especially Merciful.',
+      );
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+      // Switch EN -> BN while BN fetch is pending: must NOT scroll on stale EN DOM
+      fireEvent.click(screen.getByText('Switch Bangla'));
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+      // Resolve BN translation -> scrolls after Bangla verses load
+      resolveBn(
+        jsonResponse({
+          chapter: [{ verse: 1, text: 'পরম করুণাময় অসীম দয়ালু আল্লাহর নামে শুরু করছি' }],
+        }),
+      );
+      await screen.findByText('পরম করুণাময় অসীম দয়ালু আল্লাহর নামে শুরু করছি');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
+
+      // Switch indopak -> uthmani -> scrolls after Uthmani verses load
+      fireEvent.click(screen.getByText('Switch Uthmani'));
+      await screen.findByText('بِسْمِ اللَّهِ الرَّحْمَـٰنِ الرَّحِيمِ');
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(3);
+
+      // Increment navigationNonce for the same ayah -> re-scrolls
+      view.rerender(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <AudioPlayerProvider createAudio={createFakeAudio}>
+              <QuranWithPrefsControls
+                selectedSurah={1}
+                targetAyah={1}
+                navigationNonce={1}
+                fetchImpl={deferredFetch}
+              />
+            </AudioPlayerProvider>
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalledTimes(4);
+      });
+
+      view.unmount();
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: originalScrollIntoView,
+      });
+    }
+  });
 });

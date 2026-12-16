@@ -36,16 +36,16 @@ export const TAFSIR_EDITIONS: Readonly<Record<Lang, readonly EditionEntry[]>> = 
   bn: [
     {
       slug: 'bn-tafsir-ahsanul-bayaan',
-      label: 'Tafsir Ahsanul Bayaan',
+      label: 'তাফসির আহসানুল বায়ান',
       isDefault: true,
     },
     {
       slug: 'bn-tafsir-abu-bakr-zakaria',
-      label: 'Tafsir Abu Bakr Zakaria',
+      label: 'তাফসির আবু বকর জাকারিয়া',
     },
     {
       slug: 'bn-tafseer-ibn-e-kaseer',
-      label: 'Tafsir Ibn Kathir (Bangla)',
+      label: 'তাফসির ইবনে কাসীর (বাংলা)',
     },
   ],
   en: [

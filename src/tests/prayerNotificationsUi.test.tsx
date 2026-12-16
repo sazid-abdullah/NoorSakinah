@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { clearAllPacks, closeOfflineDb } from '../services/offlineDb';
@@ -126,6 +126,7 @@ function createMockBridge(options?: {
 function renderAppWithBridge(
   bridge: PrayerNotificationBridge,
   fetchImpl: typeof fetch,
+  nowOverride: Date = FIXED_NOW,
 ) {
   return render(
     <PreferencesProvider>
@@ -135,7 +136,7 @@ function renderAppWithBridge(
             <App
               notificationBridge={bridge}
               fetchImpl={fetchImpl}
-              now={FIXED_NOW}
+              now={nowOverride}
             />
           </AudioPlayerProvider>
         </WorshipTrackerProvider>
@@ -360,5 +361,157 @@ describe('Prayer Reminders Settings UI & auto-sync', () => {
     const notifCard = screen.getByText('নামাজের রিমাইন্ডার').closest('.sync-card') as HTMLElement;
     expect(within(notifCard).getByText('বন্ধ')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'যে নামাজগুলোর জন্য রিমাইন্ডার' })).toBeNull();
+  });
+
+  it('shows Off and Enable Reminders when restored prefs have enabled=true but OS permission is still prompt', async () => {
+    window.localStorage.setItem(
+      PRAYER_NOTIF_STORAGE_KEY,
+      JSON.stringify({
+        enabled: true,
+        leadMinutes: 5,
+        prayers: {
+          fajr: true,
+          dhuhr: true,
+          asr: true,
+          maghrib: true,
+          isha: true,
+        },
+      }),
+    );
+
+    const mockFetch = createMockPrayerFetch();
+    const mock = createMockBridge({
+      supported: true,
+      initialPermission: 'prompt',
+      requestResult: 'granted',
+    });
+
+    renderAppWithBridge(mock.bridge, mockFetch);
+
+    await waitFor(() => {
+      expect(mock.checkPermission).toHaveBeenCalled();
+    });
+
+    const notifCard = screen.getByText('Prayer Reminders').closest('.sync-card') as HTMLElement;
+    expect(within(notifCard).getByText('Off')).toBeTruthy();
+    expect(within(notifCard).queryByText('Active')).toBeNull();
+    expect(
+      within(notifCard).getByRole('button', { name: 'Enable Reminders' }),
+    ).toBeTruthy();
+    expect(
+      within(notifCard).queryByRole('button', { name: 'Disable Reminders' }),
+    ).toBeNull();
+  });
+
+  it('re-checks permission and re-syncs prayer notifications on visibilitychange and focus wake-up', async () => {
+    window.localStorage.setItem(
+      PRAYER_NOTIF_STORAGE_KEY,
+      JSON.stringify({
+        enabled: true,
+        leadMinutes: 0,
+        prayers: {
+          fajr: true,
+          dhuhr: true,
+          asr: true,
+          maghrib: true,
+          isha: true,
+        },
+      }),
+    );
+
+    const mockFetch = createMockPrayerFetch();
+    const mock = createMockBridge({
+      supported: true,
+      initialPermission: 'granted',
+    });
+
+    renderAppWithBridge(mock.bridge, mockFetch);
+
+    await waitFor(() => {
+      expect(mock.syncPrayerNotifications).toHaveBeenCalledTimes(1);
+    });
+    const checksAfterMount = mock.checkPermission.mock.calls.length;
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await waitFor(() => {
+      expect(mock.checkPermission.mock.calls.length).toBeGreaterThan(checksAfterMount);
+      expect(mock.syncPrayerNotifications).toHaveBeenCalledTimes(2);
+    });
+
+    const checksBeforeFocus = mock.checkPermission.mock.calls.length;
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    await waitFor(() => {
+      expect(mock.checkPermission.mock.calls.length).toBeGreaterThan(checksBeforeFocus);
+      expect(mock.syncPrayerNotifications).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it('fetches both February and March timetables on Feb 23 of a non-leap year', async () => {
+    window.localStorage.setItem(
+      PRAYER_NOTIF_STORAGE_KEY,
+      JSON.stringify({
+        enabled: true,
+        leadMinutes: 0,
+        prayers: {
+          fajr: true,
+          dhuhr: true,
+          asr: true,
+          maghrib: true,
+          isha: true,
+        },
+      }),
+    );
+
+    const febNow = new Date(2026, 1, 23, 10, 0, 0);
+    const febMarchFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/calendarByCity/2026/2')) {
+        return new Response(
+          JSON.stringify(
+            makeAlAdhanPayload([
+              '23-02-2026',
+              '24-02-2026',
+              '25-02-2026',
+              '26-02-2026',
+              '27-02-2026',
+              '28-02-2026',
+            ]),
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/calendarByCity/2026/3')) {
+        return new Response(
+          JSON.stringify(makeAlAdhanPayload(['01-03-2026'])),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    const mock = createMockBridge({
+      supported: true,
+      initialPermission: 'granted',
+    });
+
+    renderAppWithBridge(mock.bridge, febMarchFetch, febNow);
+
+    await waitFor(() => {
+      expect(mock.syncPrayerNotifications).toHaveBeenCalledTimes(1);
+    });
+
+    const fetchedUrls = febMarchFetch.mock.calls.map((call) => String(call[0]));
+    expect(fetchedUrls.some((u) => u.includes('/calendarByCity/2026/2'))).toBe(true);
+    expect(fetchedUrls.some((u) => u.includes('/calendarByCity/2026/3'))).toBe(true);
   });
 });

@@ -22,7 +22,7 @@ class FakeAudioElement implements AudioElementLike {
   loadCalls = 0;
   playCalls = 0;
   pauseCalls = 0;
-  nextPlayRejection: Error | null = null;
+  nextPlayRejection: unknown = null;
   nextPlayPromise: Promise<void> | null = null;
   private listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
 
@@ -410,7 +410,7 @@ describe('AudioPlayerProvider & useAudioPlayer', () => {
     expect(result.current.currentTrack?.ayah).toBe(2);
     expect(result.current.status).toBe('playing');
 
-    // AbortError on active play() does not transition to error
+    // AbortError on active play() transitions loading -> paused instead of error or stuck loading
     const abortErr = new Error('The play() request was interrupted');
     abortErr.name = 'AbortError';
     fakeAudio.nextPlayRejection = abortErr;
@@ -422,7 +422,7 @@ describe('AudioPlayerProvider & useAudioPlayer', () => {
         surahName: 'Al-Fatihah',
       });
     });
-    expect(result.current.status).toBe('loading');
+    expect(result.current.status).toBe('paused');
   });
 
   it('drives player actions from Media Session handlers and cleans up on unmount', async () => {
@@ -497,5 +497,149 @@ describe('AudioPlayerProvider & useAudioPlayer', () => {
       reciterId: DEFAULT_RECITER_ID,
       autoAdvance: true,
     });
+  });
+
+  it('ignores pause events emitted while loading so play() resolves cleanly to playing', async () => {
+    const { result } = renderHook(() => useAudioPlayer(), { wrapper });
+
+    let resolvePlay!: () => void;
+    fakeAudio.nextPlayPromise = new Promise<void>((resolve) => {
+      resolvePlay = resolve;
+    });
+
+    act(() => {
+      result.current.playAyah({
+        surah: 1,
+        ayah: 1,
+        totalAyahs: 7,
+        surahName: 'Al-Fatihah',
+      });
+    });
+
+    expect(result.current.status).toBe('loading');
+
+    // Simulate audio.load()-induced pause while still loading
+    act(() => {
+      fakeAudio.emit('pause');
+    });
+    expect(result.current.status).toBe('loading');
+
+    await act(async () => {
+      resolvePlay();
+    });
+    expect(result.current.status).toBe('playing');
+  });
+
+  it('clears audio.src on stop() and ignores subsequent error events while idle', async () => {
+    const { result } = renderHook(() => useAudioPlayer(), { wrapper });
+
+    await act(async () => {
+      result.current.playAyah({
+        surah: 1,
+        ayah: 1,
+        totalAyahs: 7,
+        surahName: 'Al-Fatihah',
+      });
+    });
+    expect(fakeAudio.src).not.toBe('');
+
+    act(() => {
+      result.current.stop();
+    });
+    expect(result.current.status).toBe('idle');
+    expect(fakeAudio.src).toBe('');
+
+    act(() => {
+      fakeAudio.emit('error');
+    });
+    expect(result.current.status).toBe('idle');
+    expect(result.current.currentTrack).toBeNull();
+  });
+
+  it('ignores stale ended events emitted while status is loading to prevent double-advancing', async () => {
+    const { result } = renderHook(() => useAudioPlayer(), { wrapper });
+
+    await act(async () => {
+      result.current.playAyah({
+        surah: 1,
+        ayah: 1,
+        totalAyahs: 7,
+        surahName: 'Al-Fatihah',
+      });
+    });
+
+    let resolveNext!: () => void;
+    fakeAudio.nextPlayPromise = new Promise<void>((resolve) => {
+      resolveNext = resolve;
+    });
+
+    act(() => {
+      result.current.nextAyah();
+    });
+    expect(result.current.currentTrack?.ayah).toBe(2);
+    expect(result.current.status).toBe('loading');
+
+    // Stale ended event from ayah 1 arrives while ayah 2 is loading
+    act(() => {
+      fakeAudio.emit('ended');
+    });
+    expect(result.current.currentTrack?.ayah).toBe(2);
+    expect(result.current.status).toBe('loading');
+
+    await act(async () => {
+      resolveNext();
+    });
+    expect(result.current.currentTrack?.ayah).toBe(2);
+    expect(result.current.status).toBe('playing');
+  });
+
+  it('transitions loading to paused on a non-Error AbortError object from active play()', async () => {
+    const { result } = renderHook(() => useAudioPlayer(), { wrapper });
+
+    fakeAudio.nextPlayRejection = { name: 'AbortError' };
+    await act(async () => {
+      result.current.playAyah({
+        surah: 1,
+        ayah: 1,
+        totalAyahs: 7,
+        surahName: 'Al-Fatihah',
+      });
+    });
+
+    expect(result.current.status).toBe('paused');
+    expect(result.current.currentTrack?.ayah).toBe(1);
+  });
+
+  it('updates currentTrack.url and audio.src when switching reciter during error state so Retry uses the new reciter', async () => {
+    const { result } = renderHook(() => useAudioPlayer(), { wrapper });
+
+    fakeAudio.nextPlayRejection = new Error('Network failure');
+    await act(async () => {
+      result.current.playAyah({
+        surah: 1,
+        ayah: 2,
+        totalAyahs: 7,
+        surahName: 'Al-Fatihah',
+      });
+    });
+    expect(result.current.status).toBe('error');
+
+    const playCallsBeforeSwitch = fakeAudio.playCalls;
+    act(() => {
+      result.current.setReciterId('husary');
+    });
+
+    const expectedHusaryUrl = `${EVERYAYAH_BASE_URL}/Husary_128kbps/001002.mp3`;
+    expect(result.current.status).toBe('error');
+    expect(result.current.currentTrack?.url).toBe(expectedHusaryUrl);
+    expect(fakeAudio.src).toBe(expectedHusaryUrl);
+    expect(fakeAudio.playCalls).toBe(playCallsBeforeSwitch);
+
+    // Retry via togglePlayPause plays the newly selected reciter
+    await act(async () => {
+      result.current.togglePlayPause();
+    });
+    expect(result.current.status).toBe('playing');
+    expect(fakeAudio.src).toBe(expectedHusaryUrl);
   });
 });

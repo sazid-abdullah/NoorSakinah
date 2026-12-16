@@ -325,7 +325,47 @@ export function WorshipTrackerProvider({ children }: { children: ReactNode }) {
     saveWorshipState(state);
   }, [state]);
 
-  const todayKey = getLocalDateKey();
+  const [todayKey, setTodayKey] = useState<string>(() => getLocalDateKey());
+
+  const refreshTodayKey = useCallback(() => {
+    const next = getLocalDateKey();
+    setTodayKey((prev) => (prev === next ? prev : next));
+  }, []);
+
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      0,
+      50,
+    );
+    const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const timeoutId = window.setTimeout(() => {
+      refreshTodayKey();
+    }, delayMs);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshTodayKey();
+      }
+    };
+    const handleFocus = () => {
+      refreshTodayKey();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [todayKey, refreshTodayKey]);
 
   const getDayRecord = useCallback(
     (dateKey: string): DailyWorshipRecord =>
@@ -348,85 +388,88 @@ export function WorshipTrackerProvider({ children }: { children: ReactNode }) {
     [state.days, todayKey],
   );
 
-  const toggleSalat = useCallback(
-    (salat: SalatName, dateKey: string = todayKey) => {
-      if (!isValidDateKey(dateKey)) {
-        return;
-      }
-      setState((prev) => {
-        const existing = prev.days[dateKey] ?? createEmptyDayRecord(dateKey);
-        return {
-          ...prev,
-          days: {
-            ...prev.days,
-            [dateKey]: {
-              ...existing,
-              prayers: {
-                ...existing.prayers,
-                [salat]: !existing.prayers[salat],
-              },
-              updatedAt: Date.now(),
+  const toggleSalat = useCallback((salat: SalatName, dateKey?: string) => {
+    const resolvedDateKey = dateKey ?? getLocalDateKey();
+    if (!isValidDateKey(resolvedDateKey)) {
+      return;
+    }
+    if (dateKey === undefined) {
+      setTodayKey((prev) => (prev === resolvedDateKey ? prev : resolvedDateKey));
+    }
+    setState((prev) => {
+      const existing = prev.days[resolvedDateKey] ?? createEmptyDayRecord(resolvedDateKey);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [resolvedDateKey]: {
+            ...existing,
+            prayers: {
+              ...existing.prayers,
+              [salat]: !existing.prayers[salat],
             },
+            updatedAt: Date.now(),
           },
-        };
-      });
-    },
-    [todayKey],
-  );
+        },
+      };
+    });
+  }, []);
 
-  const logAyahsRead = useCallback(
-    (delta: number, dateKey: string = todayKey) => {
-      if (!isValidDateKey(dateKey) || typeof delta !== 'number' || !Number.isFinite(delta)) {
-        return;
-      }
-      const increment = Math.floor(delta);
-      if (increment <= 0) {
-        return;
-      }
-      setState((prev) => {
-        const existing = prev.days[dateKey] ?? createEmptyDayRecord(dateKey);
-        return {
-          ...prev,
-          days: {
-            ...prev.days,
-            [dateKey]: {
-              ...existing,
-              ayahsRead: existing.ayahsRead + increment,
-              updatedAt: Date.now(),
-            },
+  const logAyahsRead = useCallback((delta: number, dateKey?: string) => {
+    const resolvedDateKey = dateKey ?? getLocalDateKey();
+    if (!isValidDateKey(resolvedDateKey) || typeof delta !== 'number' || !Number.isFinite(delta)) {
+      return;
+    }
+    const increment = Math.floor(delta);
+    if (increment <= 0) {
+      return;
+    }
+    if (dateKey === undefined) {
+      setTodayKey((prev) => (prev === resolvedDateKey ? prev : resolvedDateKey));
+    }
+    setState((prev) => {
+      const existing = prev.days[resolvedDateKey] ?? createEmptyDayRecord(resolvedDateKey);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [resolvedDateKey]: {
+            ...existing,
+            ayahsRead: existing.ayahsRead + increment,
+            updatedAt: Date.now(),
           },
-        };
-      });
-    },
-    [todayKey],
-  );
+        },
+      };
+    });
+  }, []);
 
-  const logStudyMinutes = useCallback(
-    (delta: number, dateKey: string = todayKey) => {
-      if (!isValidDateKey(dateKey) || typeof delta !== 'number' || !Number.isFinite(delta)) {
-        return;
-      }
-      const increment = Math.floor(delta);
-      if (increment <= 0) {
-        return;
-      }
-      setState((prev) => {
-        const existing = prev.days[dateKey] ?? createEmptyDayRecord(dateKey);
-        return {
-          ...prev,
-          days: {
-            ...prev.days,
-            [dateKey]: {
-              ...existing,
-              studyMinutes: existing.studyMinutes + increment,
-              updatedAt: Date.now(),
-            },
+  const logStudyMinutes = useCallback((delta: number, dateKey?: string) => {
+    const resolvedDateKey = dateKey ?? getLocalDateKey();
+    if (!isValidDateKey(resolvedDateKey) || typeof delta !== 'number' || !Number.isFinite(delta)) {
+      return;
+    }
+    const increment = Math.floor(delta);
+    if (increment <= 0) {
+      return;
+    }
+    if (dateKey === undefined) {
+      setTodayKey((prev) => (prev === resolvedDateKey ? prev : resolvedDateKey));
+    }
+    setState((prev) => {
+      const existing = prev.days[resolvedDateKey] ?? createEmptyDayRecord(resolvedDateKey);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [resolvedDateKey]: {
+            ...existing,
+            studyMinutes: existing.studyMinutes + increment,
+            updatedAt: Date.now(),
           },
-        };
-      });
-    },
-    [todayKey],
-  );
+        },
+      };
+    });
+  }, []);
 
   const setDailyAyahGoal = useCallback((goal: number) => {
     if (typeof goal !== 'number' || !Number.isFinite(goal)) {

@@ -97,6 +97,15 @@ function saveAudioPrefs(prefs: StoredAudioPrefs): void {
   }
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  );
+}
+
 const MEDIA_SESSION_ACTIONS: readonly MediaSessionActionName[] = [
   'play',
   'pause',
@@ -159,6 +168,21 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
 
   const startPlayback = useCallback((audio: AudioElementLike) => {
     const seq = ++playSeqRef.current;
+    const handlePlayError = (err: unknown) => {
+      if (seq !== playSeqRef.current) {
+        return;
+      }
+      if (isAbortError(err)) {
+        if (statusRef.current === 'loading' && trackRef.current !== null) {
+          statusRef.current = 'paused';
+          setStatus('paused');
+        }
+        return;
+      }
+      statusRef.current = 'error';
+      setStatus('error');
+    };
+
     try {
       const result = audio.play();
       if (result && typeof (result as Promise<void>).then === 'function') {
@@ -172,27 +196,11 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
               setStatus('playing');
             }
           },
-          (err: unknown) => {
-            if (seq !== playSeqRef.current) {
-              return;
-            }
-            if (err instanceof Error && err.name === 'AbortError') {
-              return;
-            }
-            statusRef.current = 'error';
-            setStatus('error');
-          },
+          handlePlayError,
         );
       }
     } catch (err: unknown) {
-      if (seq !== playSeqRef.current) {
-        return;
-      }
-      if (err instanceof Error && err.name === 'AbortError') {
-        return;
-      }
-      statusRef.current = 'error';
-      setStatus('error');
+      handlePlayError(err);
     }
   }, []);
 
@@ -246,6 +254,7 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
 
     if (audioRef.current) {
       audioRef.current.pause();
+      audioRef.current.src = '';
     }
 
     void mediaSessionBridge.clear();
@@ -314,7 +323,8 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
         track &&
         (currentStatus === 'playing' ||
           currentStatus === 'paused' ||
-          currentStatus === 'loading')
+          currentStatus === 'loading' ||
+          currentStatus === 'error')
       ) {
         const shouldAutoPlay =
           currentStatus === 'playing' || currentStatus === 'loading';
@@ -350,9 +360,25 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
 
   const replaceAudioPrefs = useCallback(
     (next: { reciterId: string; autoAdvance: boolean }) => {
+      const prevReciterId = prefsRef.current.reciterId;
       const sanitized = sanitizeAudioPrefs(next);
       prefsRef.current = sanitized;
       setAudioPrefs(sanitized);
+
+      const track = trackRef.current;
+      if (track && sanitized.reciterId !== prevReciterId) {
+        const nextUrl = buildEveryAyahUrl(
+          sanitized.reciterId,
+          track.surah,
+          track.ayah,
+        );
+        const updatedTrack: AudioTrack = { ...track, url: nextUrl };
+        trackRef.current = updatedTrack;
+        setCurrentTrack(updatedTrack);
+        if (audioRef.current) {
+          audioRef.current.src = nextUrl;
+        }
+      }
     },
     [],
   );
@@ -370,25 +396,36 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
     const audio = getAudio();
 
     const onPlaying = () => {
+      if (!trackRef.current || statusRef.current === 'idle') {
+        return;
+      }
       statusRef.current = 'playing';
       setStatus('playing');
     };
 
     const onPause = () => {
-      if (statusRef.current !== 'idle' && statusRef.current !== 'error') {
+      if (
+        statusRef.current !== 'idle' &&
+        statusRef.current !== 'error' &&
+        statusRef.current !== 'loading'
+      ) {
         statusRef.current = 'paused';
         setStatus('paused');
       }
     };
 
     const onWaiting = () => {
-      if (trackRef.current) {
-        statusRef.current = 'loading';
-        setStatus('loading');
+      if (!trackRef.current || statusRef.current === 'idle') {
+        return;
       }
+      statusRef.current = 'loading';
+      setStatus('loading');
     };
 
     const onError = () => {
+      if (!trackRef.current || statusRef.current === 'idle') {
+        return;
+      }
       statusRef.current = 'error';
       setStatus('error');
     };
@@ -396,10 +433,14 @@ export function AudioPlayerProvider({ children, createAudio }: AudioPlayerProvid
     const onEnded = () => {
       const track = trackRef.current;
       if (
-        track &&
-        prefsRef.current.autoAdvance &&
-        track.ayah < track.totalAyahs
+        !track ||
+        statusRef.current === 'idle' ||
+        statusRef.current === 'error' ||
+        statusRef.current === 'loading'
       ) {
+        return;
+      }
+      if (prefsRef.current.autoAdvance && track.ayah < track.totalAyahs) {
         playAyah({
           surah: track.surah,
           ayah: track.ayah + 1,

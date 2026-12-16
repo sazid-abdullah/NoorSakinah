@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TafsirDrawer, type TafsirTarget } from '../components/TafsirDrawer';
 import { clearAllPacks } from '../services/offlineDb';
-import { PreferencesProvider } from '../store/preferences';
+import { PREFS_STORAGE_KEY, PreferencesProvider } from '../store/preferences';
 
 function renderDrawer(
   target: TafsirTarget | null,
@@ -346,5 +346,41 @@ describe('TafsirDrawer', () => {
     expect(screen.getByText('Ayah 1 commentary.')).toBeTruthy();
     expect(jumpBtn).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders localized Bangla tafsir edition labels when language is bn', async () => {
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          ayahs: [{ surah: 1, ayah: 1, text: 'বাংলা তাফসির পাঠ্য।' }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    renderDrawer(
+      { surah: 1, ayah: 1, surahName: 'আল-ফাতিহা' },
+      vi.fn(),
+      fetchMock as unknown as typeof fetch,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('বাংলা তাফসির পাঠ্য।')).toBeTruthy();
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'তাফসির আহসানুল বায়ান' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'তাফসির আবু বকর জাকারিয়া' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'তাফসির ইবনে কাসীর (বাংলা)' }),
+    ).toBeTruthy();
   });
 });

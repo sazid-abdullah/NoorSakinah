@@ -10,7 +10,7 @@ import {
   isValidHadithCollectionId,
 } from './hadithRegistry';
 import { IntegrityError } from './integrity';
-import { getPack, saveVerifiedPack } from './offlineDb';
+import { tryGetPack, verifyAndTrySavePack } from './offlineDb';
 import type { ApiClientOptions, FetchResult } from './quranApi';
 
 export type { ApiClientOptions, FetchResult };
@@ -291,6 +291,20 @@ function parseHadithSection(raw: string, sectionNumber: number): StoredHadithSec
   };
 }
 
+function isValidHadithInfoMap(
+  data: unknown,
+): data is Record<string, HadithSectionMeta[]> {
+  return Boolean(data) && typeof data === 'object' && !Array.isArray(data);
+}
+
+function isValidStoredHadithSection(data: unknown): data is StoredHadithSection {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return false;
+  }
+  const candidate = data as Partial<StoredHadithSection>;
+  return Array.isArray(candidate.hadiths) && candidate.hadiths.length > 0;
+}
+
 /**
  * Fetches section metadata for a hadith collection cache-first from IndexedDB,
  * sharing a single cached `info.json` pack across all 7 collections.
@@ -304,14 +318,12 @@ export async function fetchHadithSections(
   const packId = buildHadithInfoPackId();
 
   if (!options?.forceRefresh) {
-    const cached = await getPack<Record<string, HadithSectionMeta[]>>(packId);
-    if (cached) {
-      const cachedSections = cached.data[collectionId];
-      if (!Array.isArray(cachedSections) || cachedSections.length === 0) {
-        throw new Error(
-          `No sections found for hadith collection "${collectionId}" in cached info pack.`,
-        );
-      }
+    const cached = await tryGetPack<Record<string, HadithSectionMeta[]>>(
+      packId,
+      isValidHadithInfoMap,
+    );
+    const cachedSections = cached?.data[collectionId];
+    if (cached && Array.isArray(cachedSections) && cachedSections.length > 0) {
       return {
         data: cachedSections,
         fromCache: true,
@@ -322,7 +334,7 @@ export async function fetchHadithSections(
   }
 
   const rawPayload = await fetchRawText(buildHadithInfoUrl(), options?.fetchImpl);
-  const saved = await saveVerifiedPack<Record<string, HadithSectionMeta[]>>({
+  const saved = await verifyAndTrySavePack<Record<string, HadithSectionMeta[]>>({
     id: packId,
     kind: 'hadith',
     lang: 'multi',
@@ -363,13 +375,17 @@ export async function fetchHadithSection(
   const primarySlug = lang === 'bn' ? collection.editions.bn : collection.editions.en;
   const localizedPackId = buildHadithSectionPackId(primarySlug, sectionNumber);
 
+  let effectiveLocalizedPackId = localizedPackId;
   let localizedSection: StoredHadithSection;
   let localizedFromCache = false;
   let localizedSha256 = '';
 
   const cachedLocalized = options?.forceRefresh
     ? null
-    : await getPack<StoredHadithSection>(localizedPackId);
+    : await tryGetPack<StoredHadithSection>(
+        localizedPackId,
+        isValidStoredHadithSection,
+      );
 
   if (cachedLocalized) {
     localizedSection = cachedLocalized.data;
@@ -387,7 +403,7 @@ export async function fetchHadithSection(
         buildHadithSectionUrl(primarySlug, sectionNumber),
         options?.fetchImpl,
       );
-      const savedLocalized = await saveVerifiedPack<StoredHadithSection>({
+      const savedLocalized = await verifyAndTrySavePack<StoredHadithSection>({
         id: localizedPackId,
         kind: 'hadith',
         lang,
@@ -404,26 +420,42 @@ export async function fetchHadithSection(
       }
 
       const fallbackSlug = collection.editions.en;
-      const fallbackRaw = await fetchRawText(
-        buildHadithSectionUrl(fallbackSlug, sectionNumber),
-        options?.fetchImpl,
-      );
-      const fallbackExpectedSha256 = resolveExpectedSha256(
-        buildHadithSectionPackId(fallbackSlug, sectionNumber),
-        options,
-        undefined,
-      );
-      const savedFallback = await saveVerifiedPack<StoredHadithSection>({
-        id: localizedPackId,
-        kind: 'hadith',
-        lang,
-        version: '1',
-        rawPayload: fallbackRaw,
-        expectedSha256: fallbackExpectedSha256,
-        parse: (raw) => parseHadithSection(raw, sectionNumber),
-      });
-      localizedSection = savedFallback.data;
-      localizedSha256 = savedFallback.sha256;
+      const fallbackPackId = buildHadithSectionPackId(fallbackSlug, sectionNumber);
+      effectiveLocalizedPackId = fallbackPackId;
+
+      const cachedFallback = options?.forceRefresh
+        ? null
+        : await tryGetPack<StoredHadithSection>(
+            fallbackPackId,
+            isValidStoredHadithSection,
+          );
+
+      if (cachedFallback) {
+        localizedSection = cachedFallback.data;
+        localizedFromCache = true;
+        localizedSha256 = cachedFallback.sha256;
+      } else {
+        const fallbackRaw = await fetchRawText(
+          buildHadithSectionUrl(fallbackSlug, sectionNumber),
+          options?.fetchImpl,
+        );
+        const fallbackExpectedSha256 = resolveExpectedSha256(
+          fallbackPackId,
+          options,
+          undefined,
+        );
+        const savedFallback = await verifyAndTrySavePack<StoredHadithSection>({
+          id: fallbackPackId,
+          kind: 'hadith',
+          lang: 'en',
+          version: '1',
+          rawPayload: fallbackRaw,
+          expectedSha256: fallbackExpectedSha256,
+          parse: (raw) => parseHadithSection(raw, sectionNumber),
+        });
+        localizedSection = savedFallback.data;
+        localizedSha256 = savedFallback.sha256;
+      }
     }
   }
 
@@ -436,7 +468,7 @@ export async function fetchHadithSection(
 
   const cachedArabic = options?.forceRefresh
     ? null
-    : await getPack<StoredHadithSection>(arabicPackId);
+    : await tryGetPack<StoredHadithSection>(arabicPackId, isValidStoredHadithSection);
 
   if (cachedArabic) {
     arabicSection = cachedArabic.data;
@@ -448,7 +480,7 @@ export async function fetchHadithSection(
         buildHadithSectionUrl(arabicSlug, sectionNumber),
         options?.fetchImpl,
       );
-      const savedArabic = await saveVerifiedPack<StoredHadithSection>({
+      const savedArabic = await verifyAndTrySavePack<StoredHadithSection>({
         id: arabicPackId,
         kind: 'hadith',
         lang: 'ar',
@@ -515,7 +547,9 @@ export async function fetchHadithSection(
       hadiths,
     },
     fromCache: arabicSection ? localizedFromCache && arabicFromCache : localizedFromCache,
-    packId: arabicSection ? `${localizedPackId}+${arabicPackId}` : localizedPackId,
+    packId: arabicSection
+      ? `${effectiveLocalizedPackId}+${arabicPackId}`
+      : effectiveLocalizedPackId,
     sha256: localizedSha256 || arabicSha256,
   };
 }

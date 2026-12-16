@@ -18,7 +18,7 @@ import {
   stripHtmlToSafeText,
 } from './contentRegistry';
 import { IntegrityError } from './integrity';
-import { getPack, saveVerifiedPack } from './offlineDb';
+import { tryGetPack, verifyAndTrySavePack } from './offlineDb';
 
 export interface SurahMeta {
   id: number;
@@ -310,6 +310,22 @@ function parseSurahInfo(raw: string, surah: number): SurahInfo {
   };
 }
 
+function isNonEmptyArray<T>(data: unknown): data is T[] {
+  return Array.isArray(data) && data.length > 0;
+}
+
+function isValidSurahInfo(data: unknown): data is SurahInfo {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return false;
+  }
+  const candidate = data as Partial<SurahInfo>;
+  const hasShortText =
+    typeof candidate.shortText === 'string' && candidate.shortText.trim().length > 0;
+  const hasText =
+    typeof candidate.text === 'string' && candidate.text.trim().length > 0;
+  return hasShortText || hasText;
+}
+
 /**
  * Fetches the 114-surah chapter index cache-first from IndexedDB,
  * falling back to `fawazahmed0/quran-api@1/info.min.json` if Quran Foundation fails.
@@ -320,7 +336,7 @@ export async function fetchSurahList(
   const packId = buildChaptersPackId();
 
   if (!options?.forceRefresh) {
-    const cached = await getPack<SurahMeta[]>(packId);
+    const cached = await tryGetPack<SurahMeta[]>(packId, isNonEmptyArray);
     if (cached) {
       return {
         data: cached.data,
@@ -339,7 +355,7 @@ export async function fetchSurahList(
 
   try {
     const rawPayload = await fetchRawText(buildChaptersUrl(), options?.fetchImpl);
-    const saved = await saveVerifiedPack<SurahMeta[]>({
+    const saved = await verifyAndTrySavePack<SurahMeta[]>({
       id: packId,
       kind: 'quran',
       lang: 'en',
@@ -368,7 +384,7 @@ export async function fetchSurahList(
       options,
       undefined,
     );
-    const saved = await saveVerifiedPack<SurahMeta[]>({
+    const saved = await verifyAndTrySavePack<SurahMeta[]>({
       id: packId,
       kind: 'quran',
       lang: 'en',
@@ -408,7 +424,7 @@ export async function fetchSurahVerses(
 
   const cachedArabic = options?.forceRefresh
     ? null
-    : await getPack<StoredArabicVerse[]>(arabicPackId);
+    : await tryGetPack<StoredArabicVerse[]>(arabicPackId, isNonEmptyArray);
 
   if (cachedArabic) {
     arabicVerses = cachedArabic.data;
@@ -419,7 +435,7 @@ export async function fetchSurahVerses(
       buildArabicSurahUrl(surah, script),
       options?.fetchImpl,
     );
-    const savedArabic = await saveVerifiedPack<StoredArabicVerse[]>({
+    const savedArabic = await verifyAndTrySavePack<StoredArabicVerse[]>({
       id: arabicPackId,
       kind: 'quran',
       lang: 'ar',
@@ -442,7 +458,7 @@ export async function fetchSurahVerses(
 
   const cachedTranslation = options?.forceRefresh
     ? null
-    : await getPack<StoredTranslationVerse[]>(translationPackId);
+    : await tryGetPack<StoredTranslationVerse[]>(translationPackId, isNonEmptyArray);
 
   if (cachedTranslation) {
     translationVerses = cachedTranslation.data;
@@ -453,7 +469,7 @@ export async function fetchSurahVerses(
       buildTranslationSurahUrl(translationSlug, surah),
       options?.fetchImpl,
     );
-    const savedTranslation = await saveVerifiedPack<StoredTranslationVerse[]>({
+    const savedTranslation = await verifyAndTrySavePack<StoredTranslationVerse[]>({
       id: translationPackId,
       kind: 'translation',
       lang,
@@ -505,7 +521,7 @@ export async function fetchSurahTafsir(
   const packId = buildTafsirSurahPackId(tafsirSlug, surah);
 
   if (!options?.forceRefresh) {
-    const cached = await getPack<TafsirEntry[]>(packId);
+    const cached = await tryGetPack<TafsirEntry[]>(packId, isNonEmptyArray);
     if (cached) {
       return {
         data: cached.data,
@@ -522,7 +538,7 @@ export async function fetchSurahTafsir(
   );
 
   const lang: Lang = tafsirSlug.startsWith('bn-') ? 'bn' : 'en';
-  const saved = await saveVerifiedPack<TafsirEntry[]>({
+  const saved = await verifyAndTrySavePack<TafsirEntry[]>({
     id: packId,
     kind: 'tafsir',
     lang,
@@ -558,7 +574,7 @@ export async function fetchSurahInfo(
   const packId = buildSurahInfoPackId(surah, lang);
 
   if (!options?.forceRefresh) {
-    const cached = await getPack<SurahInfo>(packId);
+    const cached = await tryGetPack<SurahInfo>(packId, isValidSurahInfo);
     if (cached) {
       return {
         data: cached.data,
@@ -580,7 +596,7 @@ export async function fetchSurahInfo(
       buildSurahInfoUrl(surah, lang),
       options?.fetchImpl,
     );
-    const saved = await saveVerifiedPack<SurahInfo>({
+    const saved = await verifyAndTrySavePack<SurahInfo>({
       id: packId,
       kind: 'tafsir',
       lang,
@@ -600,19 +616,35 @@ export async function fetchSurahInfo(
       throw primaryErr;
     }
 
+    const fallbackPackId = buildSurahInfoPackId(surah, 'en');
+    if (!options?.forceRefresh) {
+      const cachedFallback = await tryGetPack<SurahInfo>(
+        fallbackPackId,
+        isValidSurahInfo,
+      );
+      if (cachedFallback) {
+        return {
+          data: cachedFallback.data,
+          fromCache: true,
+          packId: fallbackPackId,
+          sha256: cachedFallback.sha256,
+        };
+      }
+    }
+
     const fallbackRaw = await fetchRawText(
       buildSurahInfoUrl(surah, 'en'),
       options?.fetchImpl,
     );
     const fallbackExpectedSha256 = resolveExpectedSha256(
-      buildSurahInfoPackId(surah, 'en'),
+      fallbackPackId,
       options,
       undefined,
     );
-    const saved = await saveVerifiedPack<SurahInfo>({
-      id: packId,
+    const saved = await verifyAndTrySavePack<SurahInfo>({
+      id: fallbackPackId,
       kind: 'tafsir',
-      lang,
+      lang: 'en',
       version: '1',
       rawPayload: fallbackRaw,
       expectedSha256: fallbackExpectedSha256,
@@ -621,7 +653,7 @@ export async function fetchSurahInfo(
     return {
       data: saved.data,
       fromCache: false,
-      packId,
+      packId: fallbackPackId,
       sha256: saved.sha256,
     };
   }

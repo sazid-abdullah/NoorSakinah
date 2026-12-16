@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   IntegrityError,
   normalizeSha256,
@@ -14,6 +14,8 @@ import {
   getTotalStoredBytes,
   listPacks,
   saveVerifiedPack,
+  tryGetPack,
+  verifyAndTrySavePack,
 } from '../services/offlineDb';
 
 const EMPTY_SHA256 =
@@ -73,6 +75,7 @@ describe('IndexedDB offline content pack store', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     closeOfflineDb();
   });
 
@@ -342,5 +345,165 @@ describe('IndexedDB offline content pack store', () => {
     await expect(getTotalStoredBytes()).resolves.toBe(400);
     const loaded = await getPack<{ verses: number[] }>('legacy-v1-pack-1');
     expect(loaded?.data).toEqual({ verses: [1, 2, 3] });
+  });
+
+  it('recovers cleanly when indexedDB.open throws synchronously without poisoning subsequent opens', async () => {
+    closeOfflineDb();
+    vi.spyOn(globalThis.indexedDB, 'open').mockImplementationOnce(() => {
+      throw new Error('Simulated SecurityError');
+    });
+
+    await expect(getPack('any-pack')).rejects.toThrow('Simulated SecurityError');
+
+    const saved = await saveVerifiedPack({
+      id: 'post-throw-pack',
+      kind: 'quran',
+      lang: 'ar',
+      version: '1',
+      rawPayload: JSON.stringify({ ok: true }),
+    });
+    expect(saved.id).toBe('post-throw-pack');
+
+    const loaded = await getPack<{ ok: boolean }>('post-throw-pack');
+    expect(loaded?.data).toEqual({ ok: true });
+  });
+
+  it('closes a superseded DB handle if onsuccess fires after onblocked already rejected', async () => {
+    closeOfflineDb();
+    const fakeClose = vi.fn();
+    const fakeDb = {
+      close: fakeClose,
+      onversionchange: null,
+      onclose: null,
+    } as unknown as IDBDatabase;
+
+    const fakeRequest = {
+      result: fakeDb,
+      error: null,
+      transaction: null,
+      onupgradeneeded: null as (() => void) | null,
+      onsuccess: null as (() => void) | null,
+      onerror: null as (() => void) | null,
+      onblocked: null as (() => void) | null,
+    };
+
+    vi.spyOn(globalThis.indexedDB, 'open').mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        fakeRequest.onblocked?.();
+      });
+      return fakeRequest as unknown as IDBOpenDBRequest;
+    });
+
+    await expect(getPack('blocked-pack')).rejects.toThrow(
+      'Opening offline IndexedDB was blocked.',
+    );
+
+    // Delayed onsuccess after rejection must immediately close the handle
+    fakeRequest.onsuccess?.();
+    expect(fakeClose).toHaveBeenCalledTimes(1);
+
+    // Subsequent normal open must succeed against real fake-indexeddb
+    const saved = await saveVerifiedPack({
+      id: 'after-blocked-pack',
+      kind: 'hadith',
+      lang: 'en',
+      version: '1',
+      rawPayload: JSON.stringify({ recovered: true }),
+    });
+    expect(saved.data).toEqual({ recovered: true });
+  });
+
+  it('tryGetPack evicts malformed records and invalid-shape payloads and returns null', async () => {
+    // 1. Insert a malformed record directly into IndexedDB (missing sha256 & null data)
+    await saveVerifiedPack({
+      id: 'seed-db',
+      kind: 'quran',
+      lang: 'ar',
+      version: '1',
+      rawPayload: JSON.stringify({ seed: true }),
+    });
+    closeOfflineDb();
+
+    await new Promise<void>((resolve, reject) => {
+      const openReq = globalThis.indexedDB.open('noorsakinah_offline_v1', 2);
+      openReq.onsuccess = () => {
+        const db = openReq.result;
+        const tx = db.transaction('packs', 'readwrite');
+        tx.objectStore('packs').put({
+          id: 'malformed-record',
+          kind: 'quran',
+          lang: 'ar',
+          version: '1',
+          sha256: '',
+          byteSize: Number.NaN,
+          updatedAt: Date.now(),
+          data: null,
+        });
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      };
+      openReq.onerror = () => reject(openReq.error);
+    });
+
+    await expect(tryGetPack('malformed-record')).resolves.toBeNull();
+    // Wait a tick for best-effort async eviction to finish
+    await new Promise((r) => setTimeout(r, 10));
+    await expect(getPack('malformed-record')).resolves.toBeNull();
+
+    // 2. Valid record that fails caller shape validator gets evicted
+    await saveVerifiedPack({
+      id: 'wrong-shape-pack',
+      kind: 'tafsir',
+      lang: 'en',
+      version: '1',
+      rawPayload: JSON.stringify([]),
+    });
+
+    const isNonEmptyArray = (d: unknown): d is unknown[] =>
+      Array.isArray(d) && d.length > 0;
+    await expect(tryGetPack('wrong-shape-pack', isNonEmptyArray)).resolves.toBeNull();
+    await new Promise((r) => setTimeout(r, 10));
+    await expect(getPack('wrong-shape-pack')).resolves.toBeNull();
+  });
+
+  it('verifyAndTrySavePack still throws IntegrityError on hash mismatch but returns verified data when IDB write fails', async () => {
+    const payload = JSON.stringify({ surah: 1, ok: true });
+    const validHash = await sha256Hex(payload);
+    const wrongHash = validHash === '0'.repeat(64) ? '1'.repeat(64) : '0'.repeat(64);
+
+    await expect(
+      verifyAndTrySavePack({
+        id: 'integrity-check-pack',
+        kind: 'quran',
+        lang: 'ar',
+        version: '1',
+        rawPayload: payload,
+        expectedSha256: wrongHash,
+      }),
+    ).rejects.toThrow(IntegrityError);
+
+    closeOfflineDb();
+    vi.spyOn(globalThis.indexedDB, 'open').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+
+    const verified = await verifyAndTrySavePack<{ surah: number; ok: boolean }>({
+      id: 'in-memory-fallback-pack',
+      kind: 'quran',
+      lang: 'ar',
+      version: '1',
+      rawPayload: payload,
+      expectedSha256: validHash,
+    });
+
+    expect(verified.id).toBe('in-memory-fallback-pack');
+    expect(verified.sha256).toBe(validHash);
+    expect(verified.data).toEqual({ surah: 1, ok: true });
   });
 });

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SALAT_NAMES,
   WORSHIP_STORAGE_KEY,
@@ -189,6 +189,10 @@ describe('WorshipTrackerProvider', () => {
     window.localStorage.clear();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('toggles all 5 prayers, updates streak, logs ayahs/minutes, clamps goal, and persists', () => {
     const { result, unmount } = renderHook(() => useWorshipTracker(), { wrapper });
 
@@ -285,5 +289,97 @@ describe('WorshipTrackerProvider', () => {
       'useWorshipTracker must be used within a WorshipTrackerProvider',
     );
     spy.mockRestore();
+  });
+
+  it('rolls over todayKey automatically at local midnight while preserving Day 1 prayers and streak', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 10, 28, 23, 59, 0));
+      const { result } = renderHook(() => useWorshipTracker(), { wrapper });
+
+      expect(result.current.todayKey).toBe('2026-11-28');
+
+      for (const salat of SALAT_NAMES) {
+        act(() => {
+          result.current.toggleSalat(salat);
+        });
+      }
+
+      expect(result.current.todaySalatCount).toBe(5);
+      expect(result.current.streak).toEqual({ current: 1, best: 1 });
+
+      act(() => {
+        vi.advanceTimersByTime(61_000);
+      });
+
+      expect(result.current.todayKey).toBe('2026-11-29');
+      expect(result.current.todaySalatCount).toBe(0);
+      expect(countCompletedSalat(result.current.getDayRecord('2026-11-28'))).toBe(5);
+      expect(result.current.streak).toEqual({ current: 1, best: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('writes toggleSalat to Day 2 right after midnight without running timers and leaves Day 1 untouched', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 10, 28, 23, 59, 30));
+      const { result } = renderHook(() => useWorshipTracker(), { wrapper });
+
+      for (const salat of SALAT_NAMES) {
+        act(() => {
+          result.current.toggleSalat(salat);
+        });
+      }
+
+      expect(result.current.getDayRecord('2026-11-28').prayers.fajr).toBe(true);
+      expect(countCompletedSalat(result.current.getDayRecord('2026-11-28'))).toBe(5);
+
+      // Cross midnight without running scheduled timers
+      vi.setSystemTime(new Date(2026, 10, 29, 0, 1, 0));
+
+      act(() => {
+        result.current.toggleSalat('fajr');
+      });
+
+      expect(result.current.todayKey).toBe('2026-11-29');
+      expect(result.current.getDayRecord('2026-11-28').prayers.fajr).toBe(true);
+      expect(countCompletedSalat(result.current.getDayRecord('2026-11-28'))).toBe(5);
+      expect(result.current.getDayRecord('2026-11-29').prayers.fajr).toBe(true);
+      expect(result.current.todaySalatCount).toBe(1);
+      expect(result.current.streak).toEqual({ current: 1, best: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes todayKey on window focus and document visibilitychange wake-up', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 10, 28, 23, 55, 0));
+      const { result } = renderHook(() => useWorshipTracker(), { wrapper });
+      expect(result.current.todayKey).toBe('2026-11-28');
+
+      // Advance clock to Day 2 without firing timers, then dispatch focus
+      vi.setSystemTime(new Date(2026, 10, 29, 7, 0, 0));
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      expect(result.current.todayKey).toBe('2026-11-29');
+
+      // Advance clock to Day 3 without firing timers, then dispatch visibilitychange
+      vi.setSystemTime(new Date(2026, 10, 30, 8, 0, 0));
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'visible',
+      });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(result.current.todayKey).toBe('2026-11-30');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -24,6 +24,7 @@ import {
 } from './services/aiAssistant';
 import { AUDIO_RECITERS } from './services/audioRegistry';
 import {
+  MAX_BACKUP_BYTES,
   applyBackupToStorage,
   createBackupPayload,
   getBackupFilename,
@@ -36,6 +37,7 @@ import {
   isValidHadithCollectionId,
   type HadithCollectionId,
 } from './services/hadithRegistry';
+import { isCapacitorNativeWebView } from './services/platform';
 import {
   createPrayerNotificationBridge,
   loadPrayerNotifPrefs,
@@ -52,7 +54,12 @@ import {
 import { useAudioPlayer } from './store/audioPlayer';
 import { useBookmarks } from './store/bookmarks';
 import { usePreferences } from './store/preferences';
-import { SALAT_NAMES, useWorshipTracker, type SalatName } from './store/worshipTracker';
+import {
+  SALAT_NAMES,
+  getLocalDateKey,
+  useWorshipTracker,
+  type SalatName,
+} from './store/worshipTracker';
 import { HadithView } from './views/HadithView';
 import { QuranView } from './views/QuranView';
 import { StudyView } from './views/StudyView';
@@ -109,6 +116,44 @@ async function readFileAsText(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error ?? new Error('File read failed'));
     reader.readAsText(file);
   });
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === 'function'
+  ) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+
+  if (typeof document === 'undefined' || !document.body) {
+    return false;
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '-9999px';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+
+  try {
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    return Boolean(document.execCommand?.('copy'));
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 const NOTIF_LEAD_OPTIONS: readonly {
@@ -192,10 +237,10 @@ export function parseRouteFromHash(hash: string): ParsedRoute {
         rawSubParam.toLowerCase() === 'h' &&
         rawThirdParam &&
         extra.length === 0 &&
-        /^\d+$/.test(rawThirdParam)
+        /^\d+(?:\.\d+)?$/.test(rawThirdParam)
       ) {
         const hadithNumber = Number(rawThirdParam);
-        if (Number.isInteger(hadithNumber) && hadithNumber >= 1) {
+        if (Number.isFinite(hadithNumber) && hadithNumber > 0) {
           return {
             tab: 'hadith',
             surah: null,
@@ -219,9 +264,9 @@ export function parseRouteFromHash(hash: string): ParsedRoute {
               hadithNumber: null,
             };
           }
-          if (/^\d+$/.test(rawThirdParam)) {
+          if (/^\d+(?:\.\d+)?$/.test(rawThirdParam)) {
             const hadithNumber = Number(rawThirdParam);
-            if (Number.isInteger(hadithNumber) && hadithNumber >= 1) {
+            if (Number.isFinite(hadithNumber) && hadithNumber > 0) {
               return {
                 tab: 'hadith',
                 surah: null,
@@ -356,12 +401,13 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const [route, setRoute] = useState<ParsedRoute>(() =>
     parseRouteFromHash(window.location.hash),
   );
+  const [navigationNonce, setNavigationNonce] = useState<number>(0);
   const [tafsirTarget, setTafsirTarget] = useState<TafsirTarget | null>(null);
   const [aiPrefs, setAiPrefs] = useState<AiPrefs>(() => loadAiPrefs());
   const [aiOpen, setAiOpen] = useState<boolean>(false);
   const [aiKeyInput, setAiKeyInput] = useState<string>('');
   const [aiModelsLoading, setAiModelsLoading] = useState<boolean>(false);
-  const [aiModelsNotice, setAiModelsNotice] = useState<string | null>(null);
+  const [aiModelsNotice, setAiModelsNotice] = useState<TranslationKey | null>(null);
   const aiDiscoverySeqRef = useRef<number>(0);
   const [notifPrefs, setNotifPrefs] = useState<PrayerNotificationPrefs>(() =>
     loadPrayerNotifPrefs(),
@@ -373,7 +419,11 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const [notifScheduledCount, setNotifScheduledCount] = useState<number>(0);
   const [notifSyncing, setNotifSyncing] = useState<boolean>(false);
   const [notifEnabling, setNotifEnabling] = useState<boolean>(false);
-  const [notifError, setNotifError] = useState<string | null>(null);
+  const [notifError, setNotifError] = useState<TranslationKey | null>(null);
+  const [notifDayKey, setNotifDayKey] = useState<string>(() =>
+    getLocalDateKey(now ?? new Date()),
+  );
+  const [notifResumeTick, setNotifResumeTick] = useState<number>(0);
   const [prayerPrefsVersion, setPrayerPrefsVersion] = useState<number>(0);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupPasteOpen, setBackupPasteOpen] = useState<boolean>(false);
@@ -428,6 +478,71 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     if (!bridge.isSupported()) {
       return;
     }
+    let cancelled = false;
+    let timeoutId: number | null = null;
+
+    const refreshDayKey = () => {
+      const nextKey = getLocalDateKey(now ?? new Date());
+      setNotifDayKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+
+    const handleResume = () => {
+      refreshDayKey();
+      setNotifResumeTick((tick) => tick + 1);
+      bridge
+        .checkPermission()
+        .then((perm) => {
+          if (!cancelled) {
+            setNotifPermission(perm);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setNotifPermission('unsupported');
+          }
+        });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleResume();
+      }
+    };
+
+    if (now === undefined) {
+      const current = new Date();
+      const nextMidnight = new Date(
+        current.getFullYear(),
+        current.getMonth(),
+        current.getDate() + 1,
+        0,
+        0,
+        0,
+        50,
+      );
+      const delayMs = Math.max(1000, nextMidnight.getTime() - current.getTime());
+      timeoutId = window.setTimeout(() => {
+        refreshDayKey();
+      }, delayMs);
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleResume);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleResume);
+    };
+  }, [bridge, now, notifDayKey]);
+
+  useEffect(() => {
+    if (!bridge.isSupported()) {
+      return;
+    }
 
     if (!notifPrefs.enabled) {
       setNotifSyncing(false);
@@ -445,11 +560,13 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         const baseNow = now ?? new Date();
         const year = baseNow.getFullYear();
         const month = baseNow.getMonth() + 1;
+        const daysInCurrentMonth = new Date(year, month, 0).getDate();
+        const needsNextMonth = baseNow.getDate() + 6 > daysInCurrentMonth;
         const nextMonthDate = new Date(year, month, 1);
 
         const [currentRes, nextRes] = await Promise.all([
           fetchMonthlyPrayerTimes(year, month, prayerPrefs, { fetchImpl }),
-          baseNow.getDate() >= 24
+          needsNextMonth
             ? fetchMonthlyPrayerTimes(
                 nextMonthDate.getFullYear(),
                 nextMonthDate.getMonth() + 1,
@@ -467,19 +584,23 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
           ? [...currentRes.data, ...nextRes.data]
           : currentRes.data;
 
+        const syncNow = now ?? new Date();
         const result = await bridge.syncPrayerNotifications(
           schedules,
           notifPrefs,
           prefs.lang,
-          baseNow,
+          syncNow,
         );
 
         if (!cancelled) {
           setNotifScheduledCount(result.scheduledCount);
           setNotifPermission(result.permission);
+          setNotifError(null);
         }
       } catch {
-        // Ignore transient fetch/bridge errors so the UI remains responsive.
+        if (!cancelled) {
+          setNotifError('notifEnableFailed');
+        }
       } finally {
         if (!cancelled) {
           setNotifSyncing(false);
@@ -492,7 +613,16 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     return () => {
       cancelled = true;
     };
-  }, [bridge, notifPrefs, prefs.lang, prayerPrefsVersion, fetchImpl, now]);
+  }, [
+    bridge,
+    notifPrefs,
+    prefs.lang,
+    prayerPrefsVersion,
+    fetchImpl,
+    now,
+    notifDayKey,
+    notifResumeTick,
+  ]);
 
   const navigateToTab = useCallback((tab: TabId) => {
     const nextHash = `#/${tab}`;
@@ -533,6 +663,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         hadithSection: null,
         hadithNumber: null,
       });
+      setNavigationNonce((n) => n + 1);
       if (surah === null) {
         setTafsirTarget(null);
       }
@@ -563,9 +694,10 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       collection: HadithCollectionId,
       section: number | null,
       hadithNumber: number | null = null,
+      options?: { replaceHistory?: boolean },
     ) => {
       const validHadith =
-        hadithNumber !== null && Number.isInteger(hadithNumber) && hadithNumber >= 1
+        hadithNumber !== null && Number.isFinite(hadithNumber) && hadithNumber > 0
           ? hadithNumber
           : null;
       const nextHash =
@@ -577,7 +709,15 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
             ? `#/hadith/${collection}/h/${validHadith}`
             : `#/hadith/${collection}`;
       if (window.location.hash !== nextHash) {
-        window.location.hash = nextHash;
+        if (options?.replaceHistory) {
+          try {
+            window.history.replaceState(null, '', nextHash);
+          } catch {
+            window.location.hash = nextHash;
+          }
+        } else {
+          window.location.hash = nextHash;
+        }
       }
       setRoute({
         tab: 'hadith',
@@ -587,6 +727,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         hadithSection: section,
         hadithNumber: validHadith,
       });
+      setNavigationNonce((n) => n + 1);
     },
     [],
   );
@@ -637,19 +778,19 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         });
         setAiPrefs(next);
         saveAiPrefs(next);
-        setAiModelsNotice(t(prefs.lang, 'aiModelsDetectedNote'));
+        setAiModelsNotice('aiModelsDetectedNote');
       } catch {
         if (aiDiscoverySeqRef.current !== seq) {
           return;
         }
-        setAiModelsNotice(t(prefs.lang, 'aiModelsDetectError'));
+        setAiModelsNotice('aiModelsDetectError');
       } finally {
         if (aiDiscoverySeqRef.current === seq) {
           setAiModelsLoading(false);
         }
       }
     },
-    [fetchImpl, prefs.lang],
+    [fetchImpl],
   );
 
   const handleSaveAiKey = useCallback(
@@ -681,12 +822,50 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     setPrayerPrefsVersion((v) => v + 1);
   }, []);
 
-  const handleDownloadBackup = useCallback(() => {
+  const handleDownloadBackup = useCallback(async () => {
     setBackupError(null);
     setBackupNotice(null);
     const payload = createBackupPayload({ now });
     const json = serializeBackup(payload);
     const filename = getBackupFilename(now);
+
+    if (isCapacitorNativeWebView()) {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          let sharedWithFile = false;
+          if (typeof File !== 'undefined') {
+            const file = new File([json], filename, { type: 'application/json' });
+            if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+              await navigator.share({ title: filename, files: [file] });
+              sharedWithFile = true;
+            }
+          }
+          if (!sharedWithFile) {
+            await navigator.share({ title: filename, text: json });
+          }
+          setBackupNotice('backupExportedNotice');
+          return;
+        } catch (err) {
+          if (
+            typeof err === 'object' &&
+            err !== null &&
+            'name' in err &&
+            (err as { name?: unknown }).name === 'AbortError'
+          ) {
+            return;
+          }
+        }
+      }
+
+      const copied = await copyTextToClipboard(json);
+      if (copied) {
+        setBackupNotice('backupCopiedNotice');
+      } else {
+        setBackupError('backupCopyFailed');
+      }
+      return;
+    }
+
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     try {
@@ -698,7 +877,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       link.remove();
       setBackupNotice('backupExportedNotice');
     } finally {
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }, [now]);
 
@@ -706,39 +885,43 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     setBackupError(null);
     setBackupNotice(null);
     const json = serializeBackup(createBackupPayload({ now }));
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.clipboard ||
-      typeof navigator.clipboard.writeText !== 'function'
-    ) {
-      setBackupError('backupCopyFailed');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(json);
+    const copied = await copyTextToClipboard(json);
+    if (copied) {
       setBackupNotice('backupCopiedNotice');
-    } catch {
+    } else {
       setBackupError('backupCopyFailed');
     }
   }, [now]);
 
-  const handleValidateBackupText = useCallback((rawText: string) => {
-    setBackupError(null);
-    setBackupNotice(null);
-    const parsed = parseBackupJson(rawText);
-    if (!parsed.ok) {
-      setPendingBackup(null);
-      setBackupError(BACKUP_ERROR_KEYS[parsed.error]);
-      return;
-    }
-    setPendingBackup(parsed.payload);
-  }, []);
+  const handleValidateBackupText = useCallback(
+    (rawText: string) => {
+      setBackupError(null);
+      setBackupNotice(null);
+      const parsed = parseBackupJson(
+        rawText,
+        now ? { todayKey: getLocalDateKey(now) } : undefined,
+      );
+      if (!parsed.ok) {
+        setPendingBackup(null);
+        setBackupError(BACKUP_ERROR_KEYS[parsed.error]);
+        return;
+      }
+      setPendingBackup(parsed.payload);
+    },
+    [now],
+  );
 
   const handleBackupFileChange = useCallback(
     async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (!file) {
+        return;
+      }
+      if (file.size > MAX_BACKUP_BYTES) {
+        setPendingBackup(null);
+        setBackupNotice(null);
+        setBackupError('backupErrorTooLarge');
         return;
       }
       try {
@@ -811,15 +994,15 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         savePrayerNotifPrefs(next);
         setNotifPrefs(next);
       } else if (permission !== 'denied') {
-        setNotifError(t(prefs.lang, 'notifEnableFailed'));
+        setNotifError('notifEnableFailed');
       }
     } catch {
       setNotifPermission('unsupported');
-      setNotifError(t(prefs.lang, 'notifEnableFailed'));
+      setNotifError('notifEnableFailed');
     } finally {
       setNotifEnabling(false);
     }
-  }, [bridge, notifPrefs, prefs.lang]);
+  }, [bridge, notifPrefs]);
 
   const handleDisableNotifications = useCallback(() => {
     setNotifError(null);
@@ -859,11 +1042,13 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   );
 
   const notifSupported = bridge.isSupported();
+  const notifEffectivelyActive =
+    notifSupported && notifPrefs.enabled && notifPermission === 'granted';
   const notifStatusKey: TranslationKey = !notifSupported
     ? 'notifStatusOff'
     : notifPermission === 'denied'
       ? 'notifStatusDenied'
-      : notifPrefs.enabled
+      : notifEffectivelyActive
         ? 'notifStatusActive'
         : 'notifStatusOff';
   const notifBadgeSyncStatus: 'synced' | 'error' | 'local' =
@@ -966,6 +1151,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
             <QuranView
               selectedSurah={selectedSurah}
               targetAyah={route.ayah}
+              navigationNonce={navigationNonce}
               onSelectSurah={handleSelectSurah}
               onOpenTafsir={handleOpenTafsir}
               fetchImpl={fetchImpl}
@@ -977,6 +1163,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
               selectedCollection={selectedHadithCollection}
               selectedSection={selectedHadithSection}
               targetHadith={route.hadithNumber}
+              navigationNonce={navigationNonce}
               onSelectCollection={handleSelectHadithCollection}
               onSelectSection={handleSelectHadithSection}
               fetchImpl={fetchImpl}
@@ -1116,7 +1303,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                     <p className="sync-card-text">{t(prefs.lang, 'notifSettingsNote')}</p>
 
                     <div className="sync-actions">
-                      {!notifPrefs.enabled ? (
+                      {!notifEffectivelyActive ? (
                         <button
                           type="button"
                           className="btn-primary"
@@ -1144,7 +1331,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
 
                     {notifError !== null && (
                       <div className="sync-error" role="alert">
-                        <span>{notifError}</span>
+                        <span>{t(prefs.lang, notifError)}</span>
                       </div>
                     )}
 
@@ -1253,7 +1440,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                   )}
                   {!aiModelsLoading && aiModelsNotice !== null && (
                     <p className="notif-summary-text" aria-live="polite">
-                      {aiModelsNotice}
+                      {t(prefs.lang, aiModelsNotice)}
                     </p>
                   )}
                 </div>

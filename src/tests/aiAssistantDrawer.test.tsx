@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AiAssistantDrawer } from '../components/AiAssistantDrawer';
+import { t } from '../i18n/translations';
 import {
   AI_PREFS_STORAGE_KEY,
   type AiPrefs,
@@ -12,7 +13,11 @@ import {
   type AudioElementLike,
 } from '../store/audioPlayer';
 import { BookmarksProvider } from '../store/bookmarks';
-import { PreferencesProvider } from '../store/preferences';
+import {
+  PREFS_STORAGE_KEY,
+  PreferencesProvider,
+  usePreferences,
+} from '../store/preferences';
 import { WorshipTrackerProvider } from '../store/worshipTracker';
 import App from '../App';
 
@@ -252,8 +257,100 @@ describe('AiAssistantDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('API key not valid.');
+      expect(screen.getByRole('alert').textContent).toContain(
+        t('en', 'aiErrorHttp'),
+      );
     });
+  });
+
+  it('renders localized Bangla AI error, clears stale prior answer, and dynamically re-translates on EN <-> BN switch', async () => {
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+
+    let callCount = 0;
+    const fetchMock = vi.fn(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        answer: 'প্রথম উত্তরটি এখানে আছে।',
+                        citations: [],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ error: { message: 'Quota exceeded' } }),
+        { status: 429 },
+      );
+    });
+
+    function DrawerWithLangToggle() {
+      const { toggleLang } = usePreferences();
+      return (
+        <>
+          <button type="button" onClick={toggleLang}>
+            Toggle Lang
+          </button>
+          <AiAssistantDrawer
+            open
+            onClose={vi.fn()}
+            onOpenSettings={vi.fn()}
+            onOpenSurah={vi.fn()}
+            onOpenHadith={vi.fn()}
+            aiPrefs={{ apiKey: 'test-key', model: 'gemini-3.8-flash' }}
+            fetchImpl={fetchMock as unknown as typeof fetch}
+          />
+        </>
+      );
+    }
+
+    render(
+      <PreferencesProvider>
+        <DrawerWithLangToggle />
+      </PreferencesProvider>,
+    );
+
+    const textarea = screen.getByRole('textbox', {
+      name: t('bn', 'aiQuestionAria'),
+    });
+    fireEvent.change(textarea, { target: { value: 'সবর সম্পর্কে বলুন' } });
+    fireEvent.click(screen.getByRole('button', { name: t('bn', 'aiAskCta') }));
+
+    await waitFor(() => {
+      expect(screen.getByText('প্রথম উত্তরটি এখানে আছে।')).toBeTruthy();
+    });
+
+    // Second request fails -> must show Bangla error and clear prior answer
+    fireEvent.change(textarea, { target: { value: 'আরেকটি প্রশ্ন' } });
+    fireEvent.click(screen.getByRole('button', { name: t('bn', 'aiAskCta') }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain(
+        t('bn', 'aiErrorHttp'),
+      );
+    });
+    expect(screen.queryByText('প্রথম উত্তরটি এখানে আছে।')).toBeNull();
+
+    // Switch BN -> EN -> active error alert re-translates dynamically
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Lang' }));
+    expect(screen.getByRole('alert').textContent).toContain(
+      t('en', 'aiErrorHttp'),
+    );
   });
 
   it('closes on Escape key and backdrop click while aborting any in-flight request', async () => {
@@ -452,6 +549,28 @@ describe('AiAssistantDrawer', () => {
         screen.getByText('Auto-selected best model for your key'),
       ).toBeTruthy();
     });
+
+    // Switching EN -> BN -> EN dynamically re-translates aiModelsNotice without re-fetching /v1beta/models
+    const modelFetchCountBeforeLangSwitch = fetchMock.mock.calls.filter(
+      ([callUrl]) =>
+        String(callUrl) ===
+        'https://generativelanguage.googleapis.com/v1beta/models',
+    ).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Switch language' }));
+    expect(
+      screen.getByText(t('bn', 'aiModelsDetectedNote')),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t('bn', 'langToggleAria') }));
+    expect(
+      screen.getByText(t('en', 'aiModelsDetectedNote')),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([callUrl]) =>
+          String(callUrl) ===
+          'https://generativelanguage.googleapis.com/v1beta/models',
+      ).length,
+    ).toBe(modelFetchCountBeforeLangSwitch);
 
     expect(
       fetchMock.mock.calls.some(

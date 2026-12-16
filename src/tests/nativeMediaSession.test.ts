@@ -198,4 +198,109 @@ describe('createMediaSessionBridge', () => {
     ).resolves.toBeUndefined();
     await expect(throwingMethodBridge.clear()).resolves.toBeUndefined();
   });
+
+  it('resolves Capacitor Proxy plugin from globalThis.Capacitor.Plugins.MediaSession without accessing .then', async () => {
+    const inner = createMockNativePlugin();
+    let thenAccessed = false;
+    const proxyPlugin = new Proxy(inner, {
+      get(target, prop, receiver) {
+        if (prop === 'then') {
+          thenAccessed = true;
+          throw new Error('Proxy.then must not be accessed');
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as MediaSessionPlugin;
+
+    const globalAny = globalThis as Record<string, unknown>;
+    const previousCapacitor = globalAny.Capacitor;
+    globalAny.Capacitor = {
+      isNativePlatform: () => true,
+      Plugins: {
+        MediaSession: proxyPlugin,
+      },
+    };
+
+    try {
+      const bridge = createMediaSessionBridge();
+      await bridge.setMetadata({
+        title: 'Al-Fatihah (1:1)',
+        artist: 'Mishary Rashid Alafasy',
+        album: 'NoorSakinah',
+      });
+      await bridge.setPlaybackState('playing');
+      await bridge.clear();
+
+      expect(thenAccessed).toBe(false);
+      expect(inner.setMetadata).toHaveBeenCalledTimes(2);
+      expect(inner.setPlaybackState).toHaveBeenNthCalledWith(1, {
+        playbackState: 'playing',
+      });
+      expect(inner.setPlaybackState).toHaveBeenNthCalledWith(2, {
+        playbackState: 'none',
+      });
+    } finally {
+      if (previousCapacitor === undefined) {
+        delete globalAny.Capacitor;
+      } else {
+        globalAny.Capacitor = previousCapacitor;
+      }
+    }
+  });
+
+  it('serializes native MediaSession operations in FIFO order so clear() runs after a slow setPlaybackState', async () => {
+    const events: string[] = [];
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    let finishFirstPlaybackState!: () => void;
+
+    const plugin: MediaSessionPlugin = {
+      setMetadata: vi.fn(async (opts) => {
+        events.push(`setMetadata:${opts.title ?? ''}`);
+      }),
+      setPlaybackState: vi.fn((opts) => {
+        events.push(`setPlaybackState:start:${opts.playbackState}`);
+        if (opts.playbackState === 'playing') {
+          markFirstStarted();
+          return new Promise<void>((resolve) => {
+            finishFirstPlaybackState = () => {
+              events.push('setPlaybackState:end:playing');
+              resolve();
+            };
+          });
+        }
+        events.push(`setPlaybackState:end:${opts.playbackState}`);
+        return Promise.resolve();
+      }),
+      setActionHandler: vi.fn(async () => {}),
+      setPositionState: vi.fn(async () => {}),
+      getPluginVersion: vi.fn(async () => ({ version: '8.1.11' })),
+    };
+
+    const bridge = createMediaSessionBridge({
+      isNative: () => true,
+      loadNativePlugin: async () => plugin,
+    });
+
+    const playPromise = bridge.setPlaybackState('playing');
+    const clearPromise = bridge.clear();
+
+    await firstStarted;
+    await Promise.resolve();
+
+    expect(events).toEqual(['setPlaybackState:start:playing']);
+
+    finishFirstPlaybackState();
+    await Promise.all([playPromise, clearPromise]);
+
+    expect(events).toEqual([
+      'setPlaybackState:start:playing',
+      'setPlaybackState:end:playing',
+      'setMetadata:',
+      'setPlaybackState:start:none',
+      'setPlaybackState:end:none',
+    ]);
+  });
 });

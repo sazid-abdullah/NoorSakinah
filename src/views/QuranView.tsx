@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { t } from '../i18n/translations';
+import { t, type Lang } from '../i18n/translations';
 import {
   fetchSurahList,
   fetchSurahVerses,
@@ -8,11 +8,12 @@ import {
 } from '../services/quranApi';
 import { useAudioPlayer } from '../store/audioPlayer';
 import { useBookmarks } from '../store/bookmarks';
-import { usePreferences } from '../store/preferences';
+import { usePreferences, type ArabicScript } from '../store/preferences';
 
 export interface QuranViewProps {
   selectedSurah?: number | null;
   targetAyah?: number | null;
+  navigationNonce?: number;
   onSelectSurah?: (surah: number | null) => void;
   onOpenTafsir?: (
     surah: number,
@@ -26,6 +27,7 @@ export interface QuranViewProps {
 export function QuranView({
   selectedSurah,
   targetAyah = null,
+  navigationNonce = 0,
   onSelectSurah,
   onOpenTafsir,
   fetchImpl,
@@ -56,6 +58,11 @@ export function QuranView({
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [verses, setVerses] = useState<AyahItem[]>([]);
+  const [versesMeta, setVersesMeta] = useState<{
+    surah: number;
+    script: ArabicScript;
+    lang: Lang;
+  } | null>(null);
   const [versesLoading, setVersesLoading] = useState<boolean>(false);
   const [versesError, setVersesError] = useState<boolean>(false);
   const [versesFromCache, setVersesFromCache] = useState<boolean>(false);
@@ -90,6 +97,7 @@ export function QuranView({
   useEffect(() => {
     if (activeSurah === null) {
       setVerses([]);
+      setVersesMeta(null);
       setVersesLoading(false);
       setVersesError(false);
       setVersesFromCache(false);
@@ -105,6 +113,11 @@ export function QuranView({
       .then((result) => {
         if (!cancelled) {
           setVerses(result.data);
+          setVersesMeta({
+            surah: activeSurah,
+            script: prefs.arabicScript,
+            lang: prefs.lang,
+          });
           setVersesFromCache(result.fromCache);
           setVersesLoading(false);
         }
@@ -126,10 +139,17 @@ export function QuranView({
       lastScrolledAyahKeyRef.current = null;
       return;
     }
-    if (versesLoading || versesError || verses.length === 0) {
+    if (versesLoading || versesError || verses.length === 0 || !versesMeta) {
       return;
     }
-    const scrollKey = `${activeSurah}:${targetAyah}`;
+    if (
+      versesMeta.surah !== activeSurah ||
+      versesMeta.script !== prefs.arabicScript ||
+      versesMeta.lang !== prefs.lang
+    ) {
+      return;
+    }
+    const scrollKey = `${activeSurah}:${targetAyah}:${prefs.arabicScript}:${prefs.lang}:${navigationNonce}`;
     if (lastScrolledAyahKeyRef.current === scrollKey) {
       return;
     }
@@ -143,7 +163,17 @@ export function QuranView({
       lastScrolledAyahKeyRef.current = scrollKey;
       el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeSurah, targetAyah, versesLoading, versesError, verses]);
+  }, [
+    activeSurah,
+    targetAyah,
+    prefs.arabicScript,
+    prefs.lang,
+    navigationNonce,
+    versesLoading,
+    versesError,
+    verses,
+    versesMeta,
+  ]);
 
   const filteredSurahs = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();

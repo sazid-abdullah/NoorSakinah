@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { t } from '../i18n/translations';
+import { t, type Lang } from '../i18n/translations';
 import {
   fetchHadithSection,
   fetchHadithSections,
@@ -20,11 +20,13 @@ export interface HadithViewProps {
   selectedCollection?: HadithCollectionId | null;
   selectedSection?: number | null;
   targetHadith?: number | null;
+  navigationNonce?: number;
   onSelectCollection?: (collection: HadithCollectionId | null) => void;
   onSelectSection?: (
     collection: HadithCollectionId,
     section: number | null,
     hadithNumber?: number | null,
+    options?: { replaceHistory?: boolean },
   ) => void;
   fetchImpl?: typeof fetch;
 }
@@ -50,6 +52,7 @@ export function HadithView({
   selectedCollection,
   selectedSection,
   targetHadith = null,
+  navigationNonce = 0,
   onSelectCollection,
   onSelectSection,
   fetchImpl,
@@ -92,16 +95,30 @@ export function HadithView({
       collection: HadithCollectionId,
       section: number | null,
       hadithNumber?: number | null,
+      options?: { replaceHistory?: boolean },
     ) => {
       if (!isCollectionControlled) {
         setInternalCollection(collection);
       }
       if (!isSectionControlled) {
+        if (section === null && hadithNumber === null && targetHadith != null) {
+          autoResolvedKeyRef.current = `${collection}:${targetHadith}:${navigationNonce}`;
+        }
         setInternalSection(section);
       }
-      onSelectSection?.(collection, section, hadithNumber);
+      if (options !== undefined) {
+        onSelectSection?.(collection, section, hadithNumber, options);
+      } else {
+        onSelectSection?.(collection, section, hadithNumber);
+      }
     },
-    [isCollectionControlled, isSectionControlled, onSelectSection],
+    [
+      isCollectionControlled,
+      isSectionControlled,
+      navigationNonce,
+      onSelectSection,
+      targetHadith,
+    ],
   );
 
   const [sections, setSections] = useState<HadithSectionMeta[]>([]);
@@ -114,6 +131,11 @@ export function HadithView({
   const [sectionSearchQuery, setSectionSearchQuery] = useState<string>('');
 
   const [sectionData, setSectionData] = useState<HadithSectionData | null>(null);
+  const [sectionDataMeta, setSectionDataMeta] = useState<{
+    collectionId: HadithCollectionId;
+    sectionNumber: number;
+    lang: Lang;
+  } | null>(null);
   const [sectionLoading, setSectionLoading] = useState<boolean>(false);
   const [sectionError, setSectionError] = useState<boolean>(false);
   const [sectionFromCache, setSectionFromCache] = useState<boolean>(false);
@@ -129,7 +151,7 @@ export function HadithView({
 
   useEffect(() => {
     setHadithSearchQuery('');
-  }, [activeCollection, activeSection]);
+  }, [activeCollection, activeSection, targetHadith, navigationNonce]);
 
   useEffect(() => {
     if (activeCollection === null) {
@@ -168,19 +190,18 @@ export function HadithView({
   }, [activeCollection, fetchImpl, sectionsRetryTick]);
 
   useEffect(() => {
-    if (activeCollection === null || targetHadith == null) {
+    if (activeCollection === null || targetHadith == null || activeSection !== null) {
       autoResolvedKeyRef.current = null;
       return;
     }
     if (
-      activeSection !== null ||
       sectionsLoading ||
       sectionsError ||
       sectionsCollection !== activeCollection
     ) {
       return;
     }
-    const resolveKey = `${activeCollection}:${targetHadith}`;
+    const resolveKey = `${activeCollection}:${targetHadith}:${navigationNonce}`;
     if (autoResolvedKeyRef.current === resolveKey) {
       return;
     }
@@ -193,12 +214,15 @@ export function HadithView({
     );
     if (matched) {
       autoResolvedKeyRef.current = resolveKey;
-      selectSection(activeCollection, matched.number, targetHadith);
+      selectSection(activeCollection, matched.number, targetHadith, {
+        replaceHistory: true,
+      });
     }
   }, [
     activeCollection,
     activeSection,
     targetHadith,
+    navigationNonce,
     sections,
     sectionsLoading,
     sectionsError,
@@ -209,6 +233,7 @@ export function HadithView({
   useEffect(() => {
     if (activeCollection === null || activeSection === null) {
       setSectionData(null);
+      setSectionDataMeta(null);
       setSectionLoading(false);
       setSectionError(false);
       setSectionFromCache(false);
@@ -224,6 +249,11 @@ export function HadithView({
       .then((result) => {
         if (!cancelled) {
           setSectionData(result.data);
+          setSectionDataMeta({
+            collectionId: activeCollection,
+            sectionNumber: activeSection,
+            lang: prefs.lang,
+          });
           setSectionFromCache(result.fromCache);
           setSectionLoading(false);
         }
@@ -245,16 +275,17 @@ export function HadithView({
       lastScrolledHadithKeyRef.current = null;
       return;
     }
-    if (sectionLoading || sectionError || !sectionData) {
+    if (sectionLoading || sectionError || !sectionData || !sectionDataMeta) {
       return;
     }
     if (
-      sectionData.collectionId !== activeCollection ||
-      sectionData.sectionNumber !== activeSection
+      sectionDataMeta.collectionId !== activeCollection ||
+      sectionDataMeta.sectionNumber !== activeSection ||
+      sectionDataMeta.lang !== prefs.lang
     ) {
       return;
     }
-    const scrollKey = `${activeCollection}:${activeSection}:${targetHadith}`;
+    const scrollKey = `${activeCollection}:${activeSection}:${targetHadith}:${prefs.lang}:${navigationNonce}`;
     if (lastScrolledHadithKeyRef.current === scrollKey) {
       return;
     }
@@ -269,9 +300,13 @@ export function HadithView({
     activeCollection,
     activeSection,
     targetHadith,
+    prefs.lang,
+    navigationNonce,
+    hadithSearchQuery,
     sectionLoading,
     sectionError,
     sectionData,
+    sectionDataMeta,
   ]);
 
   const filteredSections = useMemo(() => {

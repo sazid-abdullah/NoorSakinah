@@ -477,4 +477,52 @@ describe('createPrayerNotificationBridge', () => {
       vi.doUnmock('@capacitor/local-notifications');
     }
   });
+
+  it('aborts an in-flight sync when cancelAllPrayerNotifications is called concurrently so no ghost alarms are scheduled', async () => {
+    const now = new Date(2026, 10, 30, 10, 0, 0);
+    let markCheckStarted!: () => void;
+    const checkStarted = new Promise<void>((resolve) => {
+      markCheckStarted = resolve;
+    });
+    let resolveCheckPermissions!: (value: { display: string }) => void;
+
+    const plugin = createMockPlugin({
+      checkPermissions: vi.fn(() => {
+        markCheckStarted();
+        return new Promise<{ display: string }>((resolve) => {
+          resolveCheckPermissions = resolve;
+        });
+      }),
+      getPending: vi.fn(async () => ({
+        notifications: [{ id: PRAYER_NOTIF_ID_MIN }],
+      })),
+    });
+
+    const bridge = createPrayerNotificationBridge({
+      isNative: () => true,
+      loadNativePlugin: async () => plugin,
+    });
+
+    const syncPromise = bridge.syncPrayerNotifications(
+      [makeSchedule('2026-11-30')],
+      { ...DEFAULT_PRAYER_NOTIF_PREFS, enabled: true },
+      'en',
+      now,
+    );
+
+    await checkStarted;
+
+    // User disables reminders while sync is paused inside checkPermissions()
+    const cancelPromise = bridge.cancelAllPrayerNotifications();
+
+    resolveCheckPermissions({ display: 'granted' });
+
+    const [syncResult] = await Promise.all([syncPromise, cancelPromise]);
+
+    expect(syncResult).toEqual({ scheduledCount: 0, permission: 'granted' });
+    expect(plugin.schedule).not.toHaveBeenCalled();
+    expect(plugin.cancel).toHaveBeenCalledWith({
+      notifications: [{ id: PRAYER_NOTIF_ID_MIN }],
+    });
+  });
 });

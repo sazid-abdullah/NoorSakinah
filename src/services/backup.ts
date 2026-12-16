@@ -561,7 +561,7 @@ export function parseBackupJson(
  */
 export function applyBackupToStorage(
   data: NoorSakinahBackupData,
-  storage?: Pick<Storage, 'setItem'>,
+  storage?: Pick<Storage, 'setItem'> & Partial<Pick<Storage, 'getItem' | 'removeItem'>>,
 ): { ok: true } | { ok: false; error: 'storage_error' } {
   const targetStorage = storage ?? resolveDefaultStorage();
   if (!targetStorage) {
@@ -579,25 +579,51 @@ export function applyBackupToStorage(
 
   const sanitized = sanitizeBackupData(rawData, tasbihDateKey);
 
+  const entries: ReadonlyArray<readonly [string, string]> = [
+    [WORSHIP_STORAGE_KEY, JSON.stringify(sanitized.worship)],
+    [BOOKMARKS_STORAGE_KEY, JSON.stringify(sanitized.reading)],
+    [PREFS_STORAGE_KEY, JSON.stringify(sanitized.prefs)],
+    [AUDIO_STORAGE_KEY, JSON.stringify(sanitized.audio)],
+    [TASBIH_STORAGE_KEY, JSON.stringify(sanitized.tasbih)],
+    [PRAYER_PREFS_STORAGE_KEY, JSON.stringify(sanitized.prayerPrefs)],
+    [PRAYER_NOTIF_STORAGE_KEY, JSON.stringify(sanitized.prayerNotif)],
+  ];
+
+  const previousValues = new Map<string, string | null>();
+  if (typeof targetStorage.getItem === 'function') {
+    for (const [key] of entries) {
+      try {
+        previousValues.set(key, targetStorage.getItem(key));
+      } catch {
+        previousValues.set(key, null);
+      }
+    }
+  }
+
+  const writtenKeys: string[] = [];
   try {
-    targetStorage.setItem(WORSHIP_STORAGE_KEY, JSON.stringify(sanitized.worship));
-    targetStorage.setItem(
-      BOOKMARKS_STORAGE_KEY,
-      JSON.stringify(sanitized.reading),
-    );
-    targetStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(sanitized.prefs));
-    targetStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(sanitized.audio));
-    targetStorage.setItem(TASBIH_STORAGE_KEY, JSON.stringify(sanitized.tasbih));
-    targetStorage.setItem(
-      PRAYER_PREFS_STORAGE_KEY,
-      JSON.stringify(sanitized.prayerPrefs),
-    );
-    targetStorage.setItem(
-      PRAYER_NOTIF_STORAGE_KEY,
-      JSON.stringify(sanitized.prayerNotif),
-    );
+    for (const [key, serializedValue] of entries) {
+      targetStorage.setItem(key, serializedValue);
+      writtenKeys.push(key);
+    }
     return { ok: true };
   } catch {
+    for (let i = writtenKeys.length - 1; i >= 0; i -= 1) {
+      const key = writtenKeys[i];
+      if (!previousValues.has(key)) {
+        continue;
+      }
+      const prev = previousValues.get(key) ?? null;
+      try {
+        if (typeof prev === 'string') {
+          targetStorage.setItem(key, prev);
+        } else if (typeof targetStorage.removeItem === 'function') {
+          targetStorage.removeItem(key);
+        }
+      } catch {
+        // Best-effort per-key rollback
+      }
+    }
     return { ok: false, error: 'storage_error' };
   }
 }

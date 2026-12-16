@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { t, type TranslationKey } from '../i18n/translations';
 import {
+  AiAssistantError,
   askIslamicAssistant,
   formatAiModelLabel,
   hasAiApiKey,
+  type AiAssistantErrorCode,
   type AiAssistantResponse,
   type AiCitation,
   type AiPrefs,
@@ -31,6 +33,14 @@ const QUICK_PROMPT_KEYS: readonly TranslationKey[] = [
   'aiQuickPrompt3',
 ];
 
+const AI_ERROR_KEYS: Readonly<Record<AiAssistantErrorCode, TranslationKey>> = {
+  MISSING_KEY: 'aiErrorMissingKey',
+  EMPTY_QUESTION: 'aiErrorEmptyQuestion',
+  HTTP_ERROR: 'aiErrorHttp',
+  INVALID_RESPONSE: 'aiErrorInvalidResponse',
+  NETWORK_ERROR: 'aiErrorNetwork',
+};
+
 function getCitationKey(citation: AiCitation): string {
   if (citation.kind === 'quran') {
     return `quran-${citation.surah}-${citation.ayah}`;
@@ -50,7 +60,7 @@ export function AiAssistantDrawer({
   const { prefs } = usePreferences();
   const [question, setQuestion] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<TranslationKey | null>(null);
   const [response, setResponse] = useState<AiAssistantResponse | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -104,7 +114,7 @@ export function AiAssistantDrawer({
       abortControllerRef.current = controller;
 
       setLoading(true);
-      setErrorMessage(null);
+      setErrorKey(null);
 
       try {
         const result = await askIslamicAssistant(trimmed, {
@@ -123,10 +133,11 @@ export function AiAssistantDrawer({
         if (controller.signal.aborted || abortControllerRef.current !== controller) {
           return;
         }
-        setErrorMessage(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Unable to complete AI study request.',
+        setResponse(null);
+        setErrorKey(
+          err instanceof AiAssistantError
+            ? AI_ERROR_KEYS[err.code]
+            : 'aiErrorGeneric',
         );
       } finally {
         if (!controller.signal.aborted && abortControllerRef.current === controller) {
@@ -268,9 +279,9 @@ export function AiAssistantDrawer({
                 </p>
               )}
 
-              {!loading && errorMessage && (
+              {!loading && errorKey && (
                 <div className="quran-error-box" role="alert">
-                  <p>{errorMessage}</p>
+                  <p>{t(prefs.lang, errorKey)}</p>
                 </div>
               )}
 

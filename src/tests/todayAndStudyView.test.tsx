@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TASBIH_STORAGE_KEY,
@@ -273,7 +273,7 @@ describe('TodayView', () => {
     }).format(fixedNow);
     expect(await within(bnPrayerSection).findByText('৪:৪৭ AM')).toBeTruthy();
     expect(within(bnPrayerSection).getByText(expectedBnDate)).toBeTruthy();
-    expect(within(bnPrayerSection).getByText('18 Jumādā al-ākhirah 1448 AH')).toBeTruthy();
+    expect(within(bnPrayerSection).getByText('১৮ জমাদিউস সানি ১৪৪৮ হিজরি')).toBeTruthy();
     expect(within(bnPrayerSection).queryByText('করাচি (১৮°)')).toBeNull();
     expect(within(bnPrayerSection).getByText('সূর্যোদয়')).toBeTruthy();
     expect(within(bnPrayerSection).getByText('৬:০৫ AM')).toBeTruthy();
@@ -634,6 +634,128 @@ describe('TodayView', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Reset' }));
     expect(within(card).getByText('0 / 3')).toBeTruthy();
     expect(within(card).getByRole('button', { name: 'Count' })).toBeTruthy();
+  });
+
+  it('records morning Tasbih tap under Day 2 before timer tick and preserves it across focus, visibilitychange, and minute rollover', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 10, 29, 23, 59, 10));
+      const fetchMock = createMockPrayerFetch({ gregorianDate: '29-11-2026' });
+
+      render(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <WorshipTrackerProvider>
+              <TodayView
+                onOpenSurah={vi.fn()}
+                onOpenQuran={vi.fn()}
+                fetchImpl={fetchMock}
+              />
+            </WorshipTrackerProvider>
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+
+      const dhikrSection = screen.getByRole('region', { name: 'Adhkar & Tasbih' });
+      const tapBtn = within(dhikrSection).getByRole('button', { name: 'Tap to Count' });
+
+      fireEvent.click(tapBtn);
+      fireEvent.click(tapBtn);
+      expect(within(dhikrSection).getByText('2 / 33')).toBeTruthy();
+      expect(within(dhikrSection).getByText('Today: 2')).toBeTruthy();
+
+      // Move system time to Day 2 without advancing the minute timer
+      vi.setSystemTime(new Date(2026, 10, 30, 5, 30, 15));
+
+      // Tap Tasbih immediately on Day 2 before any timer or wake event fires
+      fireEvent.click(tapBtn);
+
+      expect(within(dhikrSection).getByText('1 / 33')).toBeTruthy();
+      expect(within(dhikrSection).getByText('Today: 1')).toBeTruthy();
+
+      const storedAfterTap = JSON.parse(
+        window.localStorage.getItem(TASBIH_STORAGE_KEY) ?? '{}',
+      );
+      expect(storedAfterTap.dateKey).toBe('2026-11-30');
+      expect(storedAfterTap.count).toBe(1);
+      expect(storedAfterTap.totalToday).toBe(1);
+
+      // Wake events and next minute tick must NOT wipe Day 2's count to 0
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'visible',
+      });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+        vi.advanceTimersByTime(61_000);
+      });
+
+      expect(within(dhikrSection).getByText('1 / 33')).toBeTruthy();
+      expect(within(dhikrSection).getByText('Today: 1')).toBeTruthy();
+
+      const storedAfterRollover = JSON.parse(
+        window.localStorage.getItem(TASBIH_STORAGE_KEY) ?? '{}',
+      );
+      expect(storedAfterRollover.dateKey).toBe('2026-11-30');
+      expect(storedAfterRollover.count).toBe(1);
+      expect(storedAfterRollover.totalToday).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('localizes Hijri date header with Bangla digits, month name, and হিজরি in bn while preserving AH in en', async () => {
+    const fixedNow = new Date(2026, 2, 15, 10, 0);
+    const fetchMock = createMockPrayerFetch({
+      gregorianDate: '15-03-2026',
+      hijriDay: '25',
+      hijriMonthEn: 'Ramaḍān',
+      hijriYear: '1447',
+    });
+
+    const { unmount } = render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const enSection = screen.getByRole('region', { name: 'Prayer Times' });
+    expect(await within(enSection).findByText('25 Ramaḍān 1447 AH')).toBeTruthy();
+    unmount();
+
+    window.localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
+    );
+
+    render(
+      <PreferencesProvider>
+        <BookmarksProvider>
+          <WorshipTrackerProvider>
+            <TodayView
+              onOpenSurah={vi.fn()}
+              onOpenQuran={vi.fn()}
+              fetchImpl={fetchMock}
+              now={fixedNow}
+            />
+          </WorshipTrackerProvider>
+        </BookmarksProvider>
+      </PreferencesProvider>,
+    );
+
+    const bnSection = screen.getByRole('region', { name: 'নামাজের সময়সূচি' });
+    expect(await within(bnSection).findByText('২৫ রমজান ১৪৪৭ হিজরি')).toBeTruthy();
+    expect(within(bnSection).queryByText('25 Ramaḍān 1447 AH')).toBeNull();
   });
 });
 

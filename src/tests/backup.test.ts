@@ -482,4 +482,52 @@ describe('backup service', () => {
       error: 'storage_error',
     });
   });
+
+  it('rolls back previously written keys atomically when a mid-write QuotaExceededError occurs without touching AI prefs', () => {
+    const store = new Map<string, string>();
+    const originalWorship = JSON.stringify({ days: {}, dailyAyahGoal: 42 });
+    const secretAiPrefs = JSON.stringify({ apiKey: 'AIza-KEEP-ME' });
+    store.set(WORSHIP_STORAGE_KEY, originalWorship);
+    store.set(AI_PREFS_STORAGE_KEY, secretAiPrefs);
+    // BOOKMARKS_STORAGE_KEY is intentionally absent before restore
+
+    let writeCount = 0;
+    const flakyStorage: Pick<Storage, 'setItem' | 'getItem' | 'removeItem'> = {
+      getItem: (key) => (store.has(key) ? store.get(key)! : null),
+      setItem: (key, value) => {
+        writeCount += 1;
+        if (writeCount === 3) {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        }
+        store.set(key, value);
+      },
+      removeItem: (key) => {
+        store.delete(key);
+      },
+    };
+
+    const payload = createBackupPayload({ todayKey: '2026-12-16' });
+    payload.data.worship.dailyAyahGoal = 99;
+    payload.data.reading.bookmarks = [
+      {
+        verseKey: '1:1',
+        surah: 1,
+        ayah: 1,
+        surahName: 'Al-Fatihah',
+        savedAt: 1700000000000,
+      },
+    ];
+
+    const result = applyBackupToStorage(payload.data, flakyStorage);
+    expect(result).toEqual({ ok: false, error: 'storage_error' });
+
+    // Key 1 (previously existed) restored to original value
+    expect(store.get(WORSHIP_STORAGE_KEY)).toBe(originalWorship);
+    // Key 2 (previously absent) removed on rollback
+    expect(store.has(BOOKMARKS_STORAGE_KEY)).toBe(false);
+    // Key 3 (failed) was never written
+    expect(store.has(PREFS_STORAGE_KEY)).toBe(false);
+    // AI prefs untouched
+    expect(store.get(AI_PREFS_STORAGE_KEY)).toBe(secretAiPrefs);
+  });
 });

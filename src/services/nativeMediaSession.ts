@@ -45,9 +45,21 @@ function defaultGetNavigatorMediaSession(): MediaSession | null {
   return navigator.mediaSession ?? null;
 }
 
-async function defaultLoadNativePlugin(): Promise<MediaSessionPlugin> {
+interface NativePluginBox {
+  plugin: MediaSessionPlugin;
+}
+
+async function defaultLoadNativePluginBox(): Promise<NativePluginBox | null> {
+  const globalPlugin = (
+    globalThis as {
+      Capacitor?: { Plugins?: { MediaSession?: MediaSessionPlugin } };
+    }
+  ).Capacitor?.Plugins?.MediaSession;
+  if (globalPlugin) {
+    return { plugin: globalPlugin };
+  }
   const mod = await import('@capgo/capacitor-media-session');
-  return mod.MediaSession;
+  return mod.MediaSession ? { plugin: mod.MediaSession } : null;
 }
 
 /**
@@ -58,20 +70,52 @@ export function createMediaSessionBridge(
   options: CreateMediaSessionBridgeOptions = {},
 ): MediaSessionBridge {
   const isNative = options.isNative ?? (() => isCapacitorNativeWebView());
-  const loadNativePlugin = options.loadNativePlugin ?? defaultLoadNativePlugin;
+  const loadNativePluginBox: () => Promise<NativePluginBox | null> =
+    options.loadNativePlugin
+      ? async () => {
+          const plugin = await options.loadNativePlugin!();
+          return plugin ? { plugin } : null;
+        }
+      : defaultLoadNativePluginBox;
   const getWebMediaSession =
     options.getNavigatorMediaSession ?? defaultGetNavigatorMediaSession;
 
-  let pluginPromise: Promise<MediaSessionPlugin | null> | null = null;
+  let pluginBoxPromise: Promise<NativePluginBox | null> | null = null;
+  let opQueue: Promise<void> = Promise.resolve();
 
-  const getNativePlugin = async (): Promise<MediaSessionPlugin | null> => {
-    if (!pluginPromise) {
-      pluginPromise = loadNativePlugin().catch(() => {
-        pluginPromise = null;
-        return null;
-      });
+  const getNativePluginBox = async (): Promise<NativePluginBox | null> => {
+    if (!pluginBoxPromise) {
+      pluginBoxPromise = loadNativePluginBox()
+        .then((box) => {
+          if (!box) {
+            pluginBoxPromise = null;
+          }
+          return box;
+        })
+        .catch(() => {
+          pluginBoxPromise = null;
+          return null;
+        });
     }
-    return pluginPromise;
+    return pluginBoxPromise;
+  };
+
+  const enqueueNative = (
+    task: (plugin: MediaSessionPlugin) => Promise<void>,
+  ): Promise<void> => {
+    const run = opQueue.then(async () => {
+      try {
+        const box = await getNativePluginBox();
+        if (!box) {
+          return;
+        }
+        await task(box.plugin);
+      } catch {
+        // Safe no-op fallback if native plugin is unavailable or throws.
+      }
+    });
+    opQueue = run;
+    return run;
   };
 
   return {
@@ -95,21 +139,13 @@ export function createMediaSessionBridge(
         return Promise.resolve();
       }
 
-      return (async () => {
-        try {
-          const plugin = await getNativePlugin();
-          if (!plugin) {
-            return;
-          }
-          const payload: MetadataOptions =
-            metadata === null
-              ? { title: '', artist: '', album: '', artwork: [] }
-              : metadata;
-          await plugin.setMetadata(payload);
-        } catch {
-          // Safe no-op fallback if native plugin is unavailable or throws.
-        }
-      })();
+      return enqueueNative(async (plugin) => {
+        const payload: MetadataOptions =
+          metadata === null
+            ? { title: '', artist: '', album: '', artwork: [] }
+            : metadata;
+        await plugin.setMetadata(payload);
+      });
     },
 
     setPlaybackState(state) {
@@ -125,17 +161,9 @@ export function createMediaSessionBridge(
         return Promise.resolve();
       }
 
-      return (async () => {
-        try {
-          const plugin = await getNativePlugin();
-          if (!plugin) {
-            return;
-          }
-          await plugin.setPlaybackState({ playbackState: state });
-        } catch {
-          // Safe no-op fallback if native plugin is unavailable or throws.
-        }
-      })();
+      return enqueueNative(async (plugin) => {
+        await plugin.setPlaybackState({ playbackState: state });
+      });
     },
 
     setActionHandler(action, handler) {
@@ -151,21 +179,13 @@ export function createMediaSessionBridge(
         return Promise.resolve();
       }
 
-      return (async () => {
-        try {
-          const plugin = await getNativePlugin();
-          if (!plugin) {
-            return;
-          }
-          const nativeAction: NativeMediaSessionAction = action;
-          const nativeHandler: ActionHandler | null = handler
-            ? () => handler()
-            : null;
-          await plugin.setActionHandler({ action: nativeAction }, nativeHandler);
-        } catch {
-          // Safe no-op fallback if native plugin is unavailable or throws.
-        }
-      })();
+      return enqueueNative(async (plugin) => {
+        const nativeAction: NativeMediaSessionAction = action;
+        const nativeHandler: ActionHandler | null = handler
+          ? () => handler()
+          : null;
+        await plugin.setActionHandler({ action: nativeAction }, nativeHandler);
+      });
     },
 
     clear() {
@@ -182,23 +202,15 @@ export function createMediaSessionBridge(
         return Promise.resolve();
       }
 
-      return (async () => {
-        try {
-          const plugin = await getNativePlugin();
-          if (!plugin) {
-            return;
-          }
-          await plugin.setMetadata({
-            title: '',
-            artist: '',
-            album: '',
-            artwork: [],
-          });
-          await plugin.setPlaybackState({ playbackState: 'none' });
-        } catch {
-          // Safe no-op fallback if native plugin is unavailable or throws.
-        }
-      })();
+      return enqueueNative(async (plugin) => {
+        await plugin.setMetadata({
+          title: '',
+          artist: '',
+          album: '',
+          artwork: [],
+        });
+        await plugin.setPlaybackState({ playbackState: 'none' });
+      });
     },
   };
 }

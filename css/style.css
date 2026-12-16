@@ -1,14 +1,15 @@
 :root {
-  --bg: #EDF2EF;
-  --card: #FFFFFF;
-  --surface: #F4F7F5;
+  color-scheme: light;
+  --bg: #FAF5EB;
+  --card: #FFFDF8;
+  --surface: #F3ECE0;
   --control-bg: #FFFFFF;
-  --text: #0A2E25;
+  --text: #082B22;
   --text-muted: #3A5A50;
-  --gold: #A66E10;
-  --gold-soft: rgba(166, 110, 16, 0.14);
-  --teal: #0F766E;
-  --teal-soft: rgba(15, 118, 110, 0.12);
+  --gold: #B88424;
+  --gold-soft: rgba(184, 132, 36, 0.14);
+  --teal: #147A6E;
+  --teal-soft: rgba(20, 122, 110, 0.12);
   --primary-bg: #0F766E;
   --on-primary: #FFFFFF;
   --border: rgba(10, 46, 37, 0.18);
@@ -30,16 +31,17 @@
 }
 
 [data-theme="dark"] {
-  --bg: #051713;
-  --card: #0B2620;
-  --surface: #11352C;
+  color-scheme: dark;
+  --bg: #07251E;
+  --card: #0C342A;
+  --surface: #124236;
   --control-bg: #18473C;
-  --text: #F4EFE6;
+  --text: #F5EFE4;
   --text-muted: #B6CBC3;
-  --gold: #E8BA55;
-  --gold-soft: rgba(232, 186, 85, 0.18);
-  --teal: #34C7B5;
-  --teal-soft: rgba(52, 199, 181, 0.18);
+  --gold: #E2B04A;
+  --gold-soft: rgba(226, 176, 74, 0.18);
+  --teal: #24A898;
+  --teal-soft: rgba(36, 168, 152, 0.18);
   --primary-bg: #127E71;
   --on-primary: #FFFFFF;
   --border: rgba(226, 240, 234, 0.18);
@@ -1629,6 +1631,13 @@ a:focus-visible {
   max-width: 100%;
 }
 
+.hadith-card[data-highlighted="true"],
+.ayah-card[data-highlighted="true"] {
+  border-color: var(--gold);
+  background-color: var(--gold-soft);
+  box-shadow: 0 0 0 2px var(--gold-soft);
+}
+
 .hadith-card-header {
   display: flex;
   flex-wrap: wrap;
@@ -1734,6 +1743,11 @@ a:focus-visible {
 .prayer-city-select:focus {
   outline: none;
   border-color: var(--gold);
+}
+
+.prayer-city-select option {
+  background-color: var(--card);
+  color: var(--text);
 }
 
 .prayer-school-toggle {

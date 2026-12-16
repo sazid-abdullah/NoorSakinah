@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HADITH_COLLECTIONS } from '../services/hadithRegistry';
 import { clearAllPacks, closeOfflineDb } from '../services/offlineDb';
 import { BookmarksProvider } from '../store/bookmarks';
-import { PreferencesProvider, PREFS_STORAGE_KEY } from '../store/preferences';
+import { PreferencesProvider, PREFS_STORAGE_KEY, usePreferences } from '../store/preferences';
 import { HadithView, type HadithViewProps } from '../views/HadithView';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -21,6 +21,18 @@ function renderHadithView(props: HadithViewProps = {}) {
         <HadithView {...props} />
       </BookmarksProvider>
     </PreferencesProvider>,
+  );
+}
+
+function HadithWithPrefsControls(props: HadithViewProps) {
+  const { setLang } = usePreferences();
+  return (
+    <div>
+      <button type="button" onClick={() => setLang('bn')}>
+        Switch Bangla
+      </button>
+      <HadithView {...props} />
+    </div>
   );
 }
 
@@ -498,7 +510,9 @@ describe('HadithView', () => {
         ).toBeTruthy();
       });
 
-      expect(onSelectSection).toHaveBeenCalledWith('bukhari', 1, 2);
+      expect(onSelectSection).toHaveBeenCalledWith('bukhari', 1, 2, {
+        replaceHistory: true,
+      });
 
       const targetItem = document.querySelector('li[data-hadith-number="2"]');
       expect(targetItem).toBeTruthy();
@@ -537,6 +551,140 @@ describe('HadithView', () => {
       expect(
         screen.getByRole('searchbox', { name: 'Search hadith chapters' }),
       ).toBeTruthy();
+
+      view.unmount();
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: originalScrollIntoView,
+      });
+    }
+  });
+
+  it('re-scrolls after BN language load (not stale EN DOM), re-scrolls on navigationNonce increment, and clears stale chapter search', async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    let resolveBn!: (res: Response) => void;
+    const bnPromise = new Promise<Response>((resolve) => {
+      resolveBn = resolve;
+    });
+
+    const baseFetch = createHappyFetch();
+    const deferredBnFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/ben-bukhari/sections/1.min.json')) {
+        return bnPromise;
+      }
+      return baseFetch(input, init);
+    });
+
+    try {
+      const view = render(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <HadithWithPrefsControls
+              selectedCollection="bukhari"
+              selectedSection={1}
+              targetHadith={2}
+              navigationNonce={0}
+              fetchImpl={deferredBnFetch}
+            />
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('How is the Divine Inspiration revealed to you?'),
+        ).toBeTruthy();
+      });
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+      // Switch EN -> BN while BN fetch is still pending: must NOT scroll on stale EN DOM
+      fireEvent.click(screen.getByRole('button', { name: 'Switch Bangla' }));
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
+
+      // Resolve BN fetch -> now Bangla DOM mounts and re-scrolls to hadith #2
+      resolveBn(
+        jsonResponse({
+          metadata: { section: { '1': 'ওহীর সূচনা' } },
+          hadiths: [
+            {
+              hadithnumber: 1,
+              arabicnumber: 1,
+              text: 'সকল আমল নিয়তের উপর নির্ভরশীল।',
+              grades: [],
+            },
+            {
+              hadithnumber: 2,
+              arabicnumber: 2,
+              text: 'আপনার কাছে ওহী কীভাবে আসে?',
+              grades: [],
+            },
+          ],
+        }),
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('আপনার কাছে ওহী কীভাবে আসে?')).toBeTruthy();
+      });
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
+
+      // Increment navigationNonce for the same citation -> re-scrolls
+      view.rerender(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <HadithWithPrefsControls
+              selectedCollection="bukhari"
+              selectedSection={1}
+              targetHadith={2}
+              navigationNonce={1}
+              fetchImpl={deferredBnFetch}
+            />
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+      await waitFor(() => {
+        expect(scrollIntoViewMock).toHaveBeenCalledTimes(3);
+      });
+
+      // Filter hadiths so hadith #1 is hidden, then deep-link to hadith #1 in same chapter
+      const hadithSearch = screen.getByRole('searchbox', {
+        name: 'হাদিস অনুসন্ধান',
+      }) as HTMLInputElement;
+      fireEvent.change(hadithSearch, { target: { value: 'ওহী' } });
+      expect(screen.queryByText('সকল আমল নিয়তের উপর নির্ভরশীল।')).toBeNull();
+
+      view.rerender(
+        <PreferencesProvider>
+          <BookmarksProvider>
+            <HadithWithPrefsControls
+              selectedCollection="bukhari"
+              selectedSection={1}
+              targetHadith={1}
+              navigationNonce={2}
+              fetchImpl={deferredBnFetch}
+            />
+          </BookmarksProvider>
+        </PreferencesProvider>,
+      );
+
+      await waitFor(() => {
+        expect(hadithSearch.value).toBe('');
+        expect(screen.getByText('সকল আমল নিয়তের উপর নির্ভরশীল।')).toBeTruthy();
+        expect(scrollIntoViewMock).toHaveBeenCalledTimes(4);
+      });
+      expect(
+        document.querySelector('li[data-hadith-number="1"]')?.getAttribute('data-highlighted'),
+      ).toBe('true');
 
       view.unmount();
     } finally {

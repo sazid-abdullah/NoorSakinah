@@ -81,6 +81,66 @@ const ADHKAR_CATEGORIES: readonly {
   { id: 'after-salat', labelKey: 'adhkarCatAfterSalat' },
 ];
 
+const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'] as const;
+
+function toBanglaDigits(value: string): string {
+  return value.replace(/[0-9]/g, (digit) => BANGLA_DIGITS[Number(digit)]);
+}
+
+const HIJRI_MONTH_BN_MAP: Readonly<Record<string, string>> = {
+  muharram: 'মহররম',
+  safar: 'সফর',
+  rabialawwal: 'রবিউল আউয়াল',
+  rabiulawwal: 'রবিউল আউয়াল',
+  rabialthani: 'রবিউস সানি',
+  rabiulthani: 'রবিউস সানি',
+  rabialakhir: 'রবিউস সানি',
+  rabiulakhir: 'রবিউস সানি',
+  jumadaalula: 'জমাদিউল আউয়াল',
+  jumadaalawwal: 'জমাদিউল আউয়াল',
+  jumadaalawal: 'জমাদিউল আউয়াল',
+  jumadaalakhirah: 'জমাদিউস সানি',
+  jumadaalakhira: 'জমাদিউস সানি',
+  jumadaalthani: 'জমাদিউস সানি',
+  jumadaalthaniyah: 'জমাদিউস সানি',
+  rajab: 'রজব',
+  shaban: 'শাবান',
+  ramadan: 'রমজান',
+  ramadhan: 'রমজান',
+  shawwal: 'শাওয়াল',
+  dhualqadah: 'জিলকদ',
+  dhulqadah: 'জিলকদ',
+  zulqadah: 'জিলকদ',
+  dhualhijjah: 'জিলহজ',
+  dhulhijjah: 'জিলহজ',
+  zulhijjah: 'জিলহজ',
+};
+
+function normalizeHijriMonthKey(monthEn: string): string {
+  return monthEn
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+}
+
+function formatHijriHeaderDate(
+  hijri: DailyPrayerSchedule['hijri'],
+  lang: Lang,
+): string | null {
+  if (!hijri.day && !hijri.monthEn && !hijri.year) {
+    return null;
+  }
+  if (lang === 'en') {
+    return `${hijri.day} ${hijri.monthEn} ${hijri.year} AH`.trim();
+  }
+  const bnDay = toBanglaDigits(hijri.day);
+  const bnMonth =
+    HIJRI_MONTH_BN_MAP[normalizeHijriMonthKey(hijri.monthEn)] ?? hijri.monthEn;
+  const bnYear = toBanglaDigits(hijri.year);
+  return `${bnDay} ${bnMonth} ${bnYear} হিজরি`.trim();
+}
+
 function formatGregorianHeaderDate(date: Date, lang: Lang): string {
   try {
     return new Intl.DateTimeFormat(lang === 'bn' ? 'bn-BD' : 'en-US', {
@@ -149,13 +209,55 @@ export function TodayView({
     if (now !== undefined) {
       return;
     }
-    const intervalId = window.setInterval(() => {
+    let timeoutId: number | null = null;
+    let active = true;
+
+    const scheduleNextTick = () => {
+      if (!active) {
+        return;
+      }
+      const delayMs = 60_000 - (Date.now() % 60_000) + 50;
+      timeoutId = window.setTimeout(() => {
+        if (!active) {
+          return;
+        }
+        setTickNow(new Date());
+        scheduleNextTick();
+      }, delayMs);
+    };
+
+    const refreshClock = () => {
       setTickNow(new Date());
-    }, 60_000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshClock();
+      }
+    };
+
+    scheduleNextTick();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', refreshClock);
+
     return () => {
-      window.clearInterval(intervalId);
+      active = false;
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', refreshClock);
     };
   }, [now]);
+
+  const resolveTasbihDateKey = () => {
+    const liveNow = now ?? new Date();
+    const key = getLocalDateKey(liveNow);
+    if (now === undefined && key !== prayerDateKey) {
+      setTickNow(liveNow);
+    }
+    return key;
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -237,11 +339,9 @@ export function TodayView({
 
   const nextPrayer = schedule ? computeNextPrayer(schedule, clockNow) : null;
   const gregorianText = formatGregorianHeaderDate(clockNow, prefs.lang);
-  const hijriText =
-    schedule &&
-    (schedule.hijri.day || schedule.hijri.monthEn || schedule.hijri.year)
-      ? `${schedule.hijri.day} ${schedule.hijri.monthEn} ${schedule.hijri.year} AH`.trim()
-      : null;
+  const hijriText = schedule
+    ? formatHijriHeaderDate(schedule.hijri, prefs.lang)
+    : null;
 
   const progressValue = Math.min(todayRecord.ayahsRead, state.dailyAyahGoal);
   const dailyVerse = getVerseOfTheDay(clockNow);
@@ -518,11 +618,12 @@ export function TodayView({
                   type="button"
                   className="tasbih-preset-chip"
                   aria-pressed={tasbihState.activePresetId === preset.id}
-                  onClick={() =>
+                  onClick={() => {
+                    const activeDateKey = resolveTasbihDateKey();
                     setTasbihState((prev) =>
-                      selectTasbihPreset(prev, preset.id, prayerDateKey),
-                    )
-                  }
+                      selectTasbihPreset(prev, preset.id, activeDateKey),
+                    );
+                  }}
                 >
                   {prefs.lang === 'bn' ? preset.labelBn : preset.labelEn}
                 </button>
@@ -554,9 +655,10 @@ export function TodayView({
             <button
               type="button"
               className="btn-primary tasbih-tap-btn"
-              onClick={() =>
-                setTasbihState((prev) => incrementTasbih(prev, prayerDateKey))
-              }
+              onClick={() => {
+                const activeDateKey = resolveTasbihDateKey();
+                setTasbihState((prev) => incrementTasbih(prev, activeDateKey));
+              }}
             >
               {t(prefs.lang, 'tasbihTapLabel')}
             </button>
@@ -576,11 +678,12 @@ export function TodayView({
                     type="button"
                     className="btn-ghost tasbih-target-btn"
                     aria-pressed={tasbihState.target === targetVal}
-                    onClick={() =>
+                    onClick={() => {
+                      const activeDateKey = resolveTasbihDateKey();
                       setTasbihState((prev) =>
-                        setTasbihTarget(prev, targetVal, prayerDateKey),
-                      )
-                    }
+                        setTasbihTarget(prev, targetVal, activeDateKey),
+                      );
+                    }}
                   >
                     {targetVal}
                   </button>
@@ -589,11 +692,12 @@ export function TodayView({
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() =>
+                onClick={() => {
+                  const activeDateKey = resolveTasbihDateKey();
                   setTasbihState((prev) =>
-                    resetTasbihCount(prev, prayerDateKey),
-                  )
-                }
+                    resetTasbihCount(prev, activeDateKey),
+                  );
+                }}
               >
                 {t(prefs.lang, 'tasbihResetLabel')}
               </button>
@@ -646,16 +750,17 @@ export function TodayView({
                           type="button"
                           className="btn-secondary"
                           disabled={isDone}
-                          onClick={() =>
+                          onClick={() => {
+                            const activeDateKey = resolveTasbihDateKey();
                             setTasbihState((prev) =>
                               incrementDhikrProgress(
                                 prev,
                                 item.id,
                                 item.targetCount,
-                                prayerDateKey,
+                                activeDateKey,
                               ),
-                            )
-                          }
+                            );
+                          }}
                         >
                           {isDone
                             ? t(prefs.lang, 'adhkarCompletedLabel')
@@ -665,11 +770,12 @@ export function TodayView({
                           <button
                             type="button"
                             className="btn-ghost"
-                            onClick={() =>
+                            onClick={() => {
+                              const activeDateKey = resolveTasbihDateKey();
                               setTasbihState((prev) =>
-                                resetDhikrProgress(prev, item.id, prayerDateKey),
-                              )
-                            }
+                                resetDhikrProgress(prev, item.id, activeDateKey),
+                              );
+                            }}
                           >
                             {t(prefs.lang, 'tasbihResetLabel')}
                           </button>

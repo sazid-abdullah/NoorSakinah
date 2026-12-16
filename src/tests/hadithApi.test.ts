@@ -116,6 +116,7 @@ describe('hadithApi cache-first verified service', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     closeOfflineDb();
   });
 
@@ -303,7 +304,7 @@ describe('hadithApi cache-first verified service', () => {
     expect(offlineFetch).not.toHaveBeenCalled();
   });
 
-  it('fetchHadithSection falls back from bn to en cleanly without passing primary expectedSha256 and caches under the bn packId', async () => {
+  it('fetchHadithSection falls back from bn to en cleanly, caches under eng-* packId, and leaves ben-* unpoisoned for recovery', async () => {
     const enSection = {
       metadata: { section: { '1': 'Revelation' } },
       hadiths: [
@@ -347,22 +348,63 @@ describe('hadithApi cache-first verified service', () => {
       expectedSha256: bnPrimaryHash,
     });
     expect(result.fromCache).toBe(false);
+    expect(result.packId).toBe(
+      'hadith-section-eng-bukhari-1-v1+hadith-section-ara-bukhari-1-v1',
+    );
     expect(result.data.sectionTitle).toBe('Revelation');
     expect(result.data.hadiths[0]?.text).toBe('Fallback English narration');
     expect(result.data.hadiths[0]?.arabic).toBe('وحي');
 
-    const cachedBnPack = await getPack('hadith-section-ben-bukhari-1-v1');
-    expect(cachedBnPack).not.toBeNull();
-    expect(cachedBnPack?.lang).toBe('bn');
+    // Bangla pack key must NOT be poisoned; English pack key holds the fallback
+    await expect(getPack('hadith-section-ben-bukhari-1-v1')).resolves.toBeNull();
+    const cachedEnPack = await getPack('hadith-section-eng-bukhari-1-v1');
+    expect(cachedEnPack).not.toBeNull();
+    expect(cachedEnPack?.lang).toBe('en');
 
+    // While offline/BN still failing, cached English fallback is served
     const offlineFetch = vi
       .fn<typeof fetch>()
       .mockRejectedValue(new Error('Offline'));
-    const cachedResult = await fetchHadithSection('bukhari', 1, 'bn', {
+    const cachedFallbackResult = await fetchHadithSection('bukhari', 1, 'bn', {
       fetchImpl: offlineFetch,
     });
-    expect(cachedResult.fromCache).toBe(true);
-    expect(cachedResult.data).toEqual(result.data);
+    expect(cachedFallbackResult.fromCache).toBe(true);
+    expect(cachedFallbackResult.packId).toBe(
+      'hadith-section-eng-bukhari-1-v1+hadith-section-ara-bukhari-1-v1',
+    );
+    expect(cachedFallbackResult.data).toEqual(result.data);
+
+    // Once BN recovers, requesting BN fetches and caches real Bangla hadith
+    const recoveredBnFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/ben-bukhari/sections/1.min.json')) {
+        return jsonResponse({
+          metadata: { section: { '1': 'ওহীর সূচনা' } },
+          hadiths: [
+            {
+              hadithnumber: 1,
+              arabicnumber: 1,
+              text: 'সকল আমল নিয়তের উপর নির্ভরশীল।',
+              grades: [],
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const recoveredResult = await fetchHadithSection('bukhari', 1, 'bn', {
+      fetchImpl: recoveredBnFetch,
+    });
+    expect(recoveredResult.fromCache).toBe(false);
+    expect(recoveredResult.packId).toBe(
+      'hadith-section-ben-bukhari-1-v1+hadith-section-ara-bukhari-1-v1',
+    );
+    expect(recoveredResult.data.sectionTitle).toBe('ওহীর সূচনা');
+    expect(recoveredResult.data.hadiths[0]?.text).toBe(
+      'সকল আমল নিয়তের উপর নির্ভরশীল।',
+    );
+    expect(recoveredResult.data.hadiths[0]?.arabic).toBe('وحي');
   });
 
   it('degrades gracefully when Arabic fetch fails on a non-integrity error', async () => {
@@ -460,5 +502,86 @@ describe('hadithApi cache-first verified service', () => {
     await expect(fetchHadithSection('bukhari', 1.2, 'bn')).rejects.toThrow(
       RangeError,
     );
+  });
+
+  it('fetchHadithSections re-fetches from network when cached hadith-info-v1 lacks the requested collection', async () => {
+    const partialInfo = {
+      bukhari: {
+        metadata: {
+          sections: { '1': 'Revelation' },
+        },
+      },
+    };
+    const fullInfo = {
+      bukhari: {
+        metadata: {
+          sections: { '1': 'Revelation' },
+        },
+      },
+      muslim: {
+        metadata: {
+          sections: { '1': 'The Book of Faith' },
+        },
+      },
+    };
+
+    const firstFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(partialInfo));
+    const bukhari = await fetchHadithSections('bukhari', { fetchImpl: firstFetch });
+    expect(bukhari.fromCache).toBe(false);
+    expect(bukhari.data).toEqual([{ number: 1, title: 'Revelation' }]);
+
+    const secondFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(fullInfo));
+    const muslim = await fetchHadithSections('muslim', { fetchImpl: secondFetch });
+    expect(muslim.fromCache).toBe(false);
+    expect(muslim.data).toEqual([{ number: 1, title: 'The Book of Faith' }]);
+    expect(secondFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('online Hadith reads succeed gracefully when IndexedDB throws', async () => {
+    closeOfflineDb();
+    vi.spyOn(globalThis.indexedDB, 'open').mockImplementation(() => {
+      throw new Error('IndexedDB unavailable');
+    });
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/info.json')) {
+        return jsonResponse({
+          nawawi: {
+            metadata: {
+              sections: { '1': 'Forty Hadith' },
+            },
+          },
+        });
+      }
+      if (url.includes('/eng-nawawi/sections/1.min.json')) {
+        return jsonResponse({
+          metadata: { section: { '1': 'Forty Hadith' } },
+          hadiths: [{ hadithnumber: 1, arabicnumber: 1, text: 'Actions are by intentions.' }],
+        });
+      }
+      if (url.includes('/ara-nawawi/sections/1.min.json')) {
+        return jsonResponse({
+          metadata: { section: { '1': 'الأربعون النووية' } },
+          hadiths: [{ hadithnumber: 1, arabicnumber: 1, text: 'إنما الأعمال بالنيات' }],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const sections = await fetchHadithSections('nawawi', { fetchImpl: fetchMock });
+    expect(sections.fromCache).toBe(false);
+    expect(sections.data).toEqual([{ number: 1, title: 'Forty Hadith' }]);
+
+    const section = await fetchHadithSection('nawawi', 1, 'en', {
+      fetchImpl: fetchMock,
+    });
+    expect(section.fromCache).toBe(false);
+    expect(section.data.hadiths[0]?.text).toBe('Actions are by intentions.');
+    expect(section.data.hadiths[0]?.arabic).toBe('إنما الأعمال بالنيات');
   });
 });
