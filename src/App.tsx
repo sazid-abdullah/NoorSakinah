@@ -447,69 +447,46 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   });
   const [introLogoReady, setIntroLogoReady] = useState<boolean>(false);
   const introLogoRef = useRef<HTMLImageElement | null>(null);
-  const [settlingTab, setSettlingTab] = useState<TabId | null>(null);
+  const [visualTab, setVisualTab] = useState<TabId>(route.tab);
+  const visualTabRef = useRef<TabId>(route.tab);
+  const lastNavSourceRef = useRef<'initial' | 'tap' | 'swipe'>('initial');
+  const [tapEnterKey, setTapEnterKey] = useState<number>(0);
   const [premountNeighbors, setPremountNeighbors] = useState<boolean>(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const settleTimerRef = useRef<number | null>(null);
   const scrollSettleTimerRef = useRef<number | null>(null);
-  const programmaticScrollRef = useRef<boolean>(false);
-  const programmaticTimerRef = useRef<number | null>(null);
-  const targetTabIndexRef = useRef<number | null>(null);
   const currentTabRef = useRef<TabId>(route.tab);
   const swipeLocked =
     aiOpen || tafsirTarget !== null || pendingBackup !== null || showLaunchIntro;
 
-  const startTabSettle = useCallback((fromTab: TabId, toTab: TabId) => {
-    if (fromTab === toTab) {
-      return;
-    }
-    if (settleTimerRef.current !== null) {
-      window.clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
-    }
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      setSettlingTab(null);
-      return;
-    }
-    setSettlingTab(fromTab);
-    settleTimerRef.current = window.setTimeout(() => {
-      setSettlingTab(null);
-      settleTimerRef.current = null;
-    }, 450);
-  }, []);
-
   useEffect(() => {
     return () => {
-      if (settleTimerRef.current !== null) {
-        window.clearTimeout(settleTimerRef.current);
-        settleTimerRef.current = null;
-      }
       if (scrollSettleTimerRef.current !== null) {
         window.clearTimeout(scrollSettleTimerRef.current);
         scrollSettleTimerRef.current = null;
-      }
-      if (programmaticTimerRef.current !== null) {
-        window.clearTimeout(programmaticTimerRef.current);
-        programmaticTimerRef.current = null;
       }
     };
   }, []);
 
   const applyRoute = useCallback(
-    (nextRoute: ParsedRoute, options?: { skipSettle?: boolean }) => {
+    (nextRoute: ParsedRoute, options?: { source?: 'tap' | 'swipe' }) => {
       const fromTab = currentTabRef.current;
       if (nextRoute.tab !== fromTab) {
-        if (!options?.skipSettle) {
-          startTabSettle(fromTab, nextRoute.tab);
+        const source = options?.source ?? 'tap';
+        lastNavSourceRef.current = source;
+        if (source === 'tap') {
+          setTapEnterKey((k) => k + 1);
+          setPremountNeighbors(false);
         }
         if (window.scrollY > 0) {
           window.scrollTo?.(0, 0);
         }
       }
       currentTabRef.current = nextRoute.tab;
+      visualTabRef.current = nextRoute.tab;
+      setVisualTab(nextRoute.tab);
       setRoute(nextRoute);
     },
-    [startTabSettle],
+    [],
   );
 
   useEffect(() => {
@@ -755,7 +732,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   ]);
 
   const navigateToTab = useCallback(
-    (tab: TabId, options?: { skipSettle?: boolean }) => {
+    (tab: TabId, options?: { source?: 'tap' | 'swipe' }) => {
       const nextHash = `#/${tab}`;
       if (window.location.hash !== nextHash) {
         window.location.hash = nextHash;
@@ -776,99 +753,27 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     [applyRoute],
   );
 
-  const finishProgrammaticScroll = useCallback(() => {
-    if (programmaticTimerRef.current !== null) {
-      window.clearTimeout(programmaticTimerRef.current);
-      programmaticTimerRef.current = null;
-    }
-    if (settleTimerRef.current !== null) {
-      window.clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
-    }
-    const targetIdx = targetTabIndexRef.current;
-    programmaticScrollRef.current = false;
-    targetTabIndexRef.current = null;
-    const viewport = viewportRef.current;
-    if (viewport) {
-      delete viewport.dataset.programmaticScroll;
-      if (viewport.clientWidth > 0 && targetIdx !== null) {
-        const expectedLeft = targetIdx * viewport.clientWidth;
-        if (Math.abs(viewport.scrollLeft - expectedLeft) > 1) {
-          viewport.scrollLeft = expectedLeft;
-        }
-      }
-    }
-    setSettlingTab(null);
-  }, []);
-
-  const syncScrollToTab = useCallback(
-    (index: number, behavior: ScrollBehavior) => {
-      const viewport = viewportRef.current;
-      if (!viewport || viewport.clientWidth <= 0) {
-        return;
-      }
-      if (scrollSettleTimerRef.current !== null) {
-        window.clearTimeout(scrollSettleTimerRef.current);
-        scrollSettleTimerRef.current = null;
-      }
-      if (programmaticTimerRef.current !== null) {
-        window.clearTimeout(programmaticTimerRef.current);
-        programmaticTimerRef.current = null;
-      }
-      const left = index * viewport.clientWidth;
-      if (Math.abs(viewport.scrollLeft - left) <= 1) {
-        delete viewport.dataset.programmaticScroll;
-        programmaticScrollRef.current = false;
-        targetTabIndexRef.current = null;
-        return;
-      }
-      programmaticScrollRef.current = true;
-      targetTabIndexRef.current = index;
-      if (behavior === 'smooth') {
-        viewport.dataset.programmaticScroll = 'true';
-        if (typeof viewport.scrollTo === 'function') {
-          viewport.scrollTo({ left, behavior });
-        } else {
-          viewport.scrollLeft = left;
-        }
-        programmaticTimerRef.current = window.setTimeout(finishProgrammaticScroll, 450);
-      } else {
-        if (typeof viewport.scrollTo === 'function') {
-          viewport.scrollTo({ left, behavior: 'auto' });
-        } else {
-          viewport.scrollLeft = left;
-        }
-        finishProgrammaticScroll();
-      }
-    },
-    [finishProgrammaticScroll],
-  );
-
   useEffect(() => {
-    const behavior: ScrollBehavior =
-      settlingTab !== null && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        ? 'smooth'
-        : 'auto';
-    syncScrollToTab(activeTabIndex, behavior);
-  }, [activeTabIndex, syncScrollToTab]);
+    const viewport = viewportRef.current;
+    if (!viewport || viewport.clientWidth <= 0) {
+      return;
+    }
+    if (scrollSettleTimerRef.current !== null) {
+      window.clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+    const left = activeTabIndex * viewport.clientWidth;
+    if (Math.abs(viewport.scrollLeft - left) > 1) {
+      viewport.scrollLeft = left;
+    }
+  }, [activeTabIndex]);
 
   const handleViewportScrollSettled = useCallback(() => {
     if (scrollSettleTimerRef.current !== null) {
       window.clearTimeout(scrollSettleTimerRef.current);
       scrollSettleTimerRef.current = null;
     }
-    if (settleTimerRef.current !== null) {
-      window.clearTimeout(settleTimerRef.current);
-      settleTimerRef.current = null;
-    }
-    if (programmaticScrollRef.current) {
-      setPremountNeighbors(false);
-      finishProgrammaticScroll();
-      return;
-    }
-
     setPremountNeighbors(false);
-    setSettlingTab(null);
 
     if (swipeLocked) {
       return;
@@ -884,23 +789,28 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     );
     const snappedTab = VALID_TABS[snappedIdx];
     if (snappedTab !== currentTabRef.current) {
-      navigateToTab(snappedTab, { skipSettle: true });
+      navigateToTab(snappedTab, { source: 'swipe' });
+    } else if (visualTabRef.current !== currentTabRef.current) {
+      visualTabRef.current = currentTabRef.current;
+      setVisualTab(currentTabRef.current);
     }
-  }, [finishProgrammaticScroll, navigateToTab, swipeLocked]);
+  }, [navigateToTab, swipeLocked]);
 
   const handleViewportScroll = useCallback(() => {
-    if (programmaticScrollRef.current) {
-      const viewport = viewportRef.current;
-      const targetIdx = targetTabIndexRef.current;
-      if (
-        viewport &&
-        targetIdx !== null &&
-        viewport.clientWidth > 0 &&
-        Math.abs(viewport.scrollLeft - targetIdx * viewport.clientWidth) <= 2
-      ) {
-        finishProgrammaticScroll();
-      }
+    const viewport = viewportRef.current;
+    if (!viewport || viewport.clientWidth <= 0) {
       return;
+    }
+    if (!swipeLocked) {
+      const nearestIdx = Math.max(
+        0,
+        Math.min(VALID_TABS.length - 1, Math.round(viewport.scrollLeft / viewport.clientWidth)),
+      );
+      const nearestTab = VALID_TABS[nearestIdx];
+      if (nearestTab !== visualTabRef.current) {
+        visualTabRef.current = nearestTab;
+        setVisualTab(nearestTab);
+      }
     }
     if (scrollSettleTimerRef.current !== null) {
       window.clearTimeout(scrollSettleTimerRef.current);
@@ -908,8 +818,8 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     scrollSettleTimerRef.current = window.setTimeout(() => {
       scrollSettleTimerRef.current = null;
       handleViewportScrollSettled();
-    }, 140);
-  }, [finishProgrammaticScroll, handleViewportScrollSettled]);
+    }, 120);
+  }, [handleViewportScrollSettled, swipeLocked]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -925,17 +835,6 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
   const handleViewportTouchStart = useCallback(() => {
     if (swipeLocked) {
       return;
-    }
-    if (programmaticScrollRef.current) {
-      if (programmaticTimerRef.current !== null) {
-        window.clearTimeout(programmaticTimerRef.current);
-        programmaticTimerRef.current = null;
-      }
-      programmaticScrollRef.current = false;
-      targetTabIndexRef.current = null;
-      if (viewportRef.current) {
-        delete viewportRef.current.dataset.programmaticScroll;
-      }
     }
     setPremountNeighbors(true);
   }, [swipeLocked]);
@@ -1411,7 +1310,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                 key={tab.id}
                 type="button"
                 className="desktop-tab-btn"
-                aria-current={activeTab === tab.id ? 'page' : undefined}
+                aria-current={visualTab === tab.id ? 'page' : undefined}
                 onClick={() => navigateToTab(tab.id)}
               >
                 <TabIcon tab={tab.id} />
@@ -1460,8 +1359,8 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
         >
           {TABS.map((tabMeta, idx) => {
             const isActive = tabMeta.id === activeTab;
-            const isOutgoing = !isActive && tabMeta.id === settlingTab;
             const isNeighbor = premountNeighbors && Math.abs(idx - activeTabIndex) === 1;
+            const isTapEnter = isActive && lastNavSourceRef.current === 'tap' && tapEnterKey > 0;
 
             return (
               <div
@@ -1469,9 +1368,10 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
                 className="tab-carousel-slide"
                 aria-hidden={!isActive ? 'true' : undefined}
               >
-                {isActive || isOutgoing || isNeighbor ? (
+                {isActive || isNeighbor ? (
                   <section
-                    className={isOutgoing ? 'content-card tab-slide-outgoing' : 'content-card'}
+                    className="content-card"
+                    data-tap-enter={isTapEnter ? 'true' : undefined}
                     aria-labelledby={isActive ? 'active-tab-title' : undefined}
                   >
                       <div className="card-header">
@@ -1994,7 +1894,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
             key={tab.id}
             type="button"
             className="bottom-tab-btn"
-            aria-current={activeTab === tab.id ? 'page' : undefined}
+            aria-current={visualTab === tab.id ? 'page' : undefined}
             onClick={() => navigateToTab(tab.id)}
           >
             <TabIcon tab={tab.id} />

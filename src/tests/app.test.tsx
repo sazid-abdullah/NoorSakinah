@@ -1082,13 +1082,14 @@ describe('App', () => {
     expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 
-    // Scrolling to index 1 (scrollLeft = clientWidth) and firing scrollend activates Quran and clears premountNeighbors
+    // Scrolling to index 1 (scrollLeft = clientWidth) and firing scrollend activates Quran without data-tap-enter
     viewport!.scrollLeft = 400;
     fireEvent(viewport!, new Event('scrollend'));
 
     expect(window.location.hash).toBe('#/quran');
     expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(slides[1].querySelector('.content-card')?.getAttribute('data-tap-enter')).toBeNull();
     expect(slides[0].querySelector('.tab-slide-preview')).toBeTruthy();
     expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
     expect(viewport!.querySelectorAll('.tab-slide-preview')).toHaveLength(4);
@@ -1103,114 +1104,72 @@ describe('App', () => {
     expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
   });
 
-  it('scrolls the viewport on nav tab click and cleans up the outgoing slide after scrollend or the 450ms timer', () => {
+  it('updates nav highlight live at the 50% scroll midpoint and resyncs on snap-back', () => {
     window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
     renderApp();
 
     const viewport = document.querySelector('.tab-carousel-viewport') as HTMLElement | null;
     expect(viewport).toBeTruthy();
-    expect(viewport!.querySelectorAll('.tab-carousel-slide')).toHaveLength(5);
-    expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
 
     Object.defineProperty(viewport!, 'clientWidth', {
       configurable: true,
       value: 400,
     });
-    const scrollToSpy = vi.fn();
-    viewport!.scrollTo = scrollToSpy;
 
-    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
-    fireEvent.click(within(primaryNav).getByRole('button', { name: 'Quran' }));
+    const primaryNav = screen.getByRole('navigation', { name: t('en', 'primaryNavAria') });
+    const mobileNav = screen.getByRole('navigation', { name: t('en', 'mobileNavAria') });
 
-    expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(scrollToSpy).toHaveBeenCalledWith({ left: 400, behavior: 'smooth' });
+    expect(within(primaryNav).getByRole('button', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mobileNav).getByRole('button', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
 
-    const outgoingAfterClick = document.querySelector('.tab-slide-outgoing');
-    expect(outgoingAfterClick).toBeTruthy();
-    expect(outgoingAfterClick?.querySelector('span.page-title')?.textContent).toBe('Today');
+    // Crossing 50% midpoint (scrollLeft = 220 / 400) updates aria-current immediately before scrollend
+    viewport!.scrollLeft = 220;
+    fireEvent.scroll(viewport!);
 
+    expect(within(primaryNav).getByRole('button', { name: 'Quran' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mobileNav).getByRole('button', { name: 'Quran' }).getAttribute('aria-current')).toBe('page');
+    expect(within(primaryNav).getByRole('button', { name: 'Today' }).getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+
+    // Snapping back to slide 0 (scrollLeft = 0) and firing scrollend resyncs highlight to Today
+    viewport!.scrollLeft = 0;
     fireEvent(viewport!, new Event('scrollend'));
-    expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Quran' })).toBeTruthy();
 
-    vi.useFakeTimers();
-    try {
-      fireEvent.click(within(primaryNav).getByRole('button', { name: 'Hadith' }));
-      expect(scrollToSpy).toHaveBeenCalledWith({ left: 800, behavior: 'smooth' });
-      expect(document.querySelector('.tab-slide-outgoing')).toBeTruthy();
-
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      expect(document.querySelector('.tab-slide-outgoing')).toBeTruthy();
-
-      act(() => {
-        vi.advanceTimersByTime(150);
-      });
-
-      expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(within(primaryNav).getByRole('button', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
+    expect(within(mobileNav).getByRole('button', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
+    expect(window.location.hash).toBe('');
   });
 
-  it('glides across non-adjacent tabs on tap without snagging on intermediate scroll events', () => {
+  it('jumps directly on non-adjacent tap with data-tap-enter="true" while swipe switches without re-fading', () => {
     window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
     renderApp();
 
     const viewport = document.querySelector('.tab-carousel-viewport') as HTMLElement | null;
     expect(viewport).toBeTruthy();
+    const slides = viewport!.querySelectorAll('.tab-carousel-slide');
+    expect(slides).toHaveLength(5);
 
     Object.defineProperty(viewport!, 'clientWidth', {
       configurable: true,
       value: 400,
     });
-    const scrollToSpy = vi.fn();
-    viewport!.scrollTo = scrollToSpy;
 
-    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    const primaryNav = screen.getByRole('navigation', { name: t('en', 'primaryNavAria') });
 
-    vi.useFakeTimers();
-    try {
-      // Jump non-adjacently from Today (0) -> Settings (4 => left: 1600)
-      fireEvent.click(within(primaryNav).getByRole('button', { name: 'Settings' }));
-      expect(scrollToSpy).toHaveBeenCalledWith({ left: 1600, behavior: 'smooth' });
-      expect(viewport!.getAttribute('data-programmatic-scroll')).toBe('true');
+    // Non-adjacent tap Today (0) -> Settings (4 => scrollLeft: 1600)
+    fireEvent.click(within(primaryNav).getByRole('button', { name: 'Settings' }));
+    expect(viewport!.scrollLeft).toBe(1600);
+    expect(viewport!.getAttribute('data-programmatic-scroll')).toBeNull();
+    expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(slides[4].querySelector('.content-card')?.getAttribute('data-tap-enter')).toBe('true');
 
-      // Intermediate scroll event passing Hadith (left: 800) must NOT revert activeTab
-      viewport!.scrollLeft = 800;
-      fireEvent.scroll(viewport!);
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
-      expect(window.location.hash).toBe('#/settings');
-      expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-      expect(viewport!.getAttribute('data-programmatic-scroll')).toBe('true');
+    // Finger swipe Settings (4) -> Study (3 => scrollLeft: 1200) via scrollend does NOT set data-tap-enter
+    viewport!.scrollLeft = 1200;
+    fireEvent(viewport!, new Event('scrollend'));
 
-      // Finishing via scrollend removes data-programmatic-scroll and snaps scrollLeft to 1600
-      fireEvent(viewport!, new Event('scrollend'));
-      expect(viewport!.getAttribute('data-programmatic-scroll')).toBeNull();
-      expect(viewport!.scrollLeft).toBe(1600);
-      expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-      expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
-
-      // Jump back Settings (4) -> Today (0) and verify 450ms timer fallback completes cleanly
-      fireEvent.click(within(primaryNav).getByRole('button', { name: 'Today' }));
-      expect(scrollToSpy).toHaveBeenCalledWith({ left: 0, behavior: 'smooth' });
-      expect(viewport!.getAttribute('data-programmatic-scroll')).toBe('true');
-
-      viewport!.scrollLeft = 800;
-      fireEvent.scroll(viewport!);
-      act(() => {
-        vi.advanceTimersByTime(450);
-      });
-      expect(viewport!.getAttribute('data-programmatic-scroll')).toBeNull();
-      expect(viewport!.scrollLeft).toBe(0);
-      expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
-      expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(screen.getByRole('heading', { name: 'Study' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/study');
+    expect(slides[3].querySelector('.content-card')?.getAttribute('data-tap-enter')).toBeNull();
   });
 });
