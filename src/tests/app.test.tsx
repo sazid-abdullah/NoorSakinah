@@ -912,10 +912,10 @@ describe('App', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('plays the logo launch intro once per session, unmounts cleanly, and skips when reduced motion is enabled', () => {
+  it('plays the logo launch intro once per session, gates on logo decode/fallback, unmounts cleanly, and skips when reduced motion is enabled', async () => {
     expect(INTRO_SEEN_SESSION_KEY).toBe('noorsakinah_intro_seen_v1');
 
-    // 1. First launch (empty sessionStorage): renders intro, sets session flag, unmounts on timer
+    // 1. First launch (empty sessionStorage, jsdom without img.decode): marks data-ready="true" immediately, sets session flag, unmounts on timer
     vi.useFakeTimers();
     try {
       const firstView = renderApp();
@@ -924,11 +924,14 @@ describe('App', () => {
       expect(intro).toBeTruthy();
       expect(intro?.getAttribute('aria-hidden')).toBe('true');
       expect(intro?.getAttribute('role')).toBe('presentation');
+      expect(intro?.getAttribute('data-ready')).toBe('true');
 
       const introLogo = intro?.querySelector('img.launch-intro-logo') as HTMLImageElement | null;
       expect(introLogo).toBeTruthy();
       expect(introLogo?.getAttribute('alt')).toBe('');
       expect(introLogo?.getAttribute('src')).toBe('./logo.png');
+      expect(introLogo?.getAttribute('loading')).toBe('eager');
+      expect(introLogo?.getAttribute('decoding')).toBe('sync');
 
       expect(window.sessionStorage.getItem(INTRO_SEEN_SESSION_KEY)).toBe('1');
 
@@ -945,6 +948,59 @@ describe('App', () => {
       firstView.unmount();
     } finally {
       vi.useRealTimers();
+    }
+
+    // 1b. With img.decode available: starts at data-ready="false" until decode resolves, then dismisses after 2350ms
+    window.sessionStorage.clear();
+    const originalDecode = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'decode');
+    let resolveDecode!: () => void;
+    const decodeMock = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDecode = resolve;
+        }),
+    );
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+      configurable: true,
+      writable: true,
+      value: decodeMock,
+    });
+    vi.useFakeTimers();
+    try {
+      const decodeView = renderApp();
+      const decodeIntro = document.querySelector('.launch-intro');
+      expect(decodeIntro).toBeTruthy();
+      expect(decodeIntro?.getAttribute('data-ready')).toBe('false');
+      expect(decodeMock).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(decodeIntro?.getAttribute('data-ready')).toBe('false');
+
+      await act(async () => {
+        resolveDecode();
+        await Promise.resolve();
+      });
+      expect(decodeIntro?.getAttribute('data-ready')).toBe('true');
+
+      act(() => {
+        vi.advanceTimersByTime(2200);
+      });
+      expect(document.querySelector('.launch-intro')).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(document.querySelector('.launch-intro')).toBeNull();
+      decodeView.unmount();
+    } finally {
+      vi.useRealTimers();
+      if (originalDecode) {
+        Object.defineProperty(HTMLImageElement.prototype, 'decode', originalDecode);
+      } else {
+        Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+      }
     }
 
     // 2. Subsequent render in the same session: does not replay
@@ -1047,7 +1103,7 @@ describe('App', () => {
     expect(slides[2].querySelector('.tab-slide-preview')).toBeTruthy();
   });
 
-  it('scrolls the viewport on nav tab click and cleans up the outgoing slide after scrollend or the 300ms timer', () => {
+  it('scrolls the viewport on nav tab click and cleans up the outgoing slide after scrollend or the 450ms timer', () => {
     window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
     renderApp();
 
@@ -1087,7 +1143,71 @@ describe('App', () => {
       act(() => {
         vi.advanceTimersByTime(300);
       });
+      expect(document.querySelector('.tab-slide-outgoing')).toBeTruthy();
 
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('glides across non-adjacent tabs on tap without snagging on intermediate scroll events', () => {
+    window.sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
+    renderApp();
+
+    const viewport = document.querySelector('.tab-carousel-viewport') as HTMLElement | null;
+    expect(viewport).toBeTruthy();
+
+    Object.defineProperty(viewport!, 'clientWidth', {
+      configurable: true,
+      value: 400,
+    });
+    const scrollToSpy = vi.fn();
+    viewport!.scrollTo = scrollToSpy;
+
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+
+    vi.useFakeTimers();
+    try {
+      // Jump non-adjacently from Today (0) -> Settings (4 => left: 1600)
+      fireEvent.click(within(primaryNav).getByRole('button', { name: 'Settings' }));
+      expect(scrollToSpy).toHaveBeenCalledWith({ left: 1600, behavior: 'smooth' });
+      expect(viewport!.getAttribute('data-programmatic-scroll')).toBe('true');
+
+      // Intermediate scroll event passing Hadith (left: 800) must NOT revert activeTab
+      viewport!.scrollLeft = 800;
+      fireEvent.scroll(viewport!);
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(window.location.hash).toBe('#/settings');
+      expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+      expect(viewport!.getAttribute('data-programmatic-scroll')).toBe('true');
+
+      // Finishing via scrollend removes data-programmatic-scroll and snaps scrollLeft to 1600
+      fireEvent(viewport!, new Event('scrollend'));
+      expect(viewport!.getAttribute('data-programmatic-scroll')).toBeNull();
+      expect(viewport!.scrollLeft).toBe(1600);
+      expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+      expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
+
+      // Jump back Settings (4) -> Today (0) and verify 450ms timer fallback completes cleanly
+      fireEvent.click(within(primaryNav).getByRole('button', { name: 'Today' }));
+      expect(scrollToSpy).toHaveBeenCalledWith({ left: 0, behavior: 'smooth' });
+      expect(viewport!.getAttribute('data-programmatic-scroll')).toBe('true');
+
+      viewport!.scrollLeft = 800;
+      fireEvent.scroll(viewport!);
+      act(() => {
+        vi.advanceTimersByTime(450);
+      });
+      expect(viewport!.getAttribute('data-programmatic-scroll')).toBeNull();
+      expect(viewport!.scrollLeft).toBe(0);
+      expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
       expect(document.querySelector('.tab-slide-outgoing')).toBeNull();
     } finally {
       vi.useRealTimers();

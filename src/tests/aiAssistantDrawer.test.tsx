@@ -168,15 +168,26 @@ describe('AiAssistantDrawer', () => {
     const askBtn = screen.getByRole('button', { name: 'Ask' }) as HTMLButtonElement;
     expect(askBtn.disabled).toBe(true);
 
-    const textarea = screen.getByRole('textbox', { name: 'Ask Islamic study question' });
+    const textarea = screen.getByRole('textbox', { name: 'Ask Islamic study question' }) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'Tell me about patience' } });
     expect(askBtn.disabled).toBe(false);
 
     fireEvent.click(askBtn);
 
+    // Input clears immediately and user bubble + composer placement are preserved
+    expect(textarea.value).toBe('');
+    const thread = document.querySelector('.ai-chat-thread') as HTMLElement | null;
+    const composer = document.querySelector('.ai-composer') as HTMLElement | null;
+    expect(thread).toBeTruthy();
+    expect(composer).toBeTruthy();
+    expect(thread!.contains(composer!)).toBe(false);
+    expect(within(thread!).getByText('Tell me about patience')).toBeTruthy();
+    expect(thread!.querySelector('.ai-msg-user')).toBeTruthy();
+
     await waitFor(() => {
       expect(screen.getByText(/Patience is praised\./)).toBeTruthy();
     });
+    expect(thread!.querySelector('.ai-msg-assistant')).toBeTruthy();
     expect(screen.queryByText(/alert\("xss"\)/)).toBeNull();
     expect(screen.getByText('Cited Sources')).toBeTruthy();
     expect(screen.getByText('Surah Al-Baqarah (2:153)')).toBeTruthy();
@@ -196,7 +207,7 @@ describe('AiAssistantDrawer', () => {
     expect(onOpenHadith).toHaveBeenCalledWith('bukhari', 1, 1);
   });
 
-  it('populates and submits a quick prompt chip when clicked', async () => {
+  it('submits a quick prompt chip into the thread, keeps textarea empty, and hides starter chips', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const parsedBody = JSON.parse(String(init?.body ?? '{}')) as {
         contents?: Array<{ parts?: Array<{ text?: string }> }>;
@@ -228,14 +239,134 @@ describe('AiAssistantDrawer', () => {
     const quickPromptText = 'What does the Quran say about patience (Sabr)?';
     fireEvent.click(screen.getByRole('button', { name: quickPromptText }));
 
-    await waitFor(() => {
-      expect(screen.getByText(`Answer for: ${quickPromptText}`)).toBeTruthy();
-    });
+    const thread = document.querySelector('.ai-chat-thread') as HTMLElement;
+    expect(within(thread).getByText(quickPromptText)).toBeTruthy();
     expect(
       (screen.getByRole('textbox', { name: 'Ask Islamic study question' }) as HTMLTextAreaElement)
         .value,
-    ).toBe(quickPromptText);
+    ).toBe('');
+
+    await waitFor(() => {
+      expect(screen.getByText(`Answer for: ${quickPromptText}`)).toBeTruthy();
+    });
+    expect(document.querySelector('.ai-quick-prompts')).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists Q&A thread across drawer close/reopen, supports follow-up turns, and clears on New chat', async () => {
+    let turn = 0;
+    const fetchMock = vi.fn(async () => {
+      turn += 1;
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      answer: `Assistant reply #${turn}`,
+                      citations: [],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const aiPrefs: AiPrefs = { apiKey: 'test-gemini-key', model: 'gemini-2.5-flash' };
+    const { rerender } = render(
+      <PreferencesProvider>
+        <AiAssistantDrawer
+          open
+          onClose={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onOpenSurah={vi.fn()}
+          onOpenHadith={vi.fn()}
+          aiPrefs={aiPrefs}
+          fetchImpl={fetchMock as unknown as typeof fetch}
+        />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
+
+    const textarea = screen.getByRole('textbox', {
+      name: 'Ask Islamic study question',
+    }) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'First question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Assistant reply #1')).toBeTruthy();
+    });
+    expect(textarea.value).toBe('');
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
+
+    // Close the drawer (open=false) while keeping AiAssistantDrawer mounted
+    rerender(
+      <PreferencesProvider>
+        <AiAssistantDrawer
+          open={false}
+          onClose={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onOpenSurah={vi.fn()}
+          onOpenHadith={vi.fn()}
+          aiPrefs={aiPrefs}
+          fetchImpl={fetchMock as unknown as typeof fetch}
+        />
+      </PreferencesProvider>,
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Reopen the drawer -> turn 1 remains visible and textarea is empty & ready
+    rerender(
+      <PreferencesProvider>
+        <AiAssistantDrawer
+          open
+          onClose={vi.fn()}
+          onOpenSettings={vi.fn()}
+          onOpenSurah={vi.fn()}
+          onOpenHadith={vi.fn()}
+          aiPrefs={aiPrefs}
+          fetchImpl={fetchMock as unknown as typeof fetch}
+        />
+      </PreferencesProvider>,
+    );
+
+    const reopenedTextarea = screen.getByRole('textbox', {
+      name: 'Ask Islamic study question',
+    }) as HTMLTextAreaElement;
+    expect(reopenedTextarea.value).toBe('');
+    expect(screen.getByText('First question')).toBeTruthy();
+    expect(screen.getByText('Assistant reply #1')).toBeTruthy();
+
+    // Submit follow-up turn 2 -> appended after turn 1
+    fireEvent.change(reopenedTextarea, { target: { value: 'Second question' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Assistant reply #2')).toBeTruthy();
+    });
+    const thread = document.querySelector('.ai-chat-thread') as HTMLElement;
+    const allMsgs = Array.from(thread.querySelectorAll('.ai-msg')).map((el) => el.textContent);
+    expect(allMsgs).toEqual([
+      'First question',
+      'Assistant reply #1',
+      'Second question',
+      'Assistant reply #2',
+    ]);
+
+    // Click "New chat" -> clears thread, hides button, restores quick prompts
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.queryByText('First question')).toBeNull();
+    expect(screen.queryByText('Assistant reply #2')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
+    expect(document.querySelector('.ai-quick-prompts')).toBeTruthy();
   });
 
   it('renders an alert box when Gemini returns an HTTP error', async () => {
@@ -263,7 +394,7 @@ describe('AiAssistantDrawer', () => {
     });
   });
 
-  it('renders localized Bangla AI error, clears stale prior answer, and dynamically re-translates on EN <-> BN switch', async () => {
+  it('renders localized Bangla AI error below prior answer in the thread and dynamically re-translates on EN <-> BN switch', async () => {
     window.localStorage.setItem(
       PREFS_STORAGE_KEY,
       JSON.stringify({ theme: 'light', lang: 'bn', arabicScript: 'indopak' }),
@@ -335,7 +466,7 @@ describe('AiAssistantDrawer', () => {
       expect(screen.getByText('প্রথম উত্তরটি এখানে আছে।')).toBeTruthy();
     });
 
-    // Second request fails -> must show Bangla error and clear prior answer
+    // Second request fails -> must keep turn 1 answer above and show Bangla error below
     fireEvent.change(textarea, { target: { value: 'আরেকটি প্রশ্ন' } });
     fireEvent.click(screen.getByRole('button', { name: t('bn', 'aiAskCta') }));
 
@@ -344,7 +475,8 @@ describe('AiAssistantDrawer', () => {
         t('bn', 'aiErrorHttp'),
       );
     });
-    expect(screen.queryByText('প্রথম উত্তরটি এখানে আছে।')).toBeNull();
+    expect(screen.getByText('প্রথম উত্তরটি এখানে আছে।')).toBeTruthy();
+    expect(screen.getByText('আরেকটি প্রশ্ন')).toBeTruthy();
 
     // Switch BN -> EN -> active error alert re-translates dynamically
     fireEvent.click(screen.getByRole('button', { name: 'Toggle Lang' }));

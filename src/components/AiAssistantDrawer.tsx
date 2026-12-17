@@ -6,12 +6,16 @@ import {
   formatAiModelLabel,
   hasAiApiKey,
   type AiAssistantErrorCode,
-  type AiAssistantResponse,
   type AiCitation,
   type AiPrefs,
 } from '../services/aiAssistant';
 import type { HadithCollectionId } from '../services/hadithRegistry';
 import { usePreferences } from '../store/preferences';
+
+export type AiChatMessage =
+  | { id: string; role: 'user'; text: string }
+  | { id: string; role: 'assistant'; text: string; citations: AiCitation[] }
+  | { id: string; role: 'error'; errorKey: TranslationKey };
 
 export interface AiAssistantDrawerProps {
   open: boolean;
@@ -60,9 +64,10 @@ export function AiAssistantDrawer({
   const { prefs } = usePreferences();
   const [question, setQuestion] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
-  const [errorKey, setErrorKey] = useState<TranslationKey | null>(null);
-  const [response, setResponse] = useState<AiAssistantResponse | null>(null);
+  const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const msgSeqRef = useRef<number>(0);
+  const threadRef = useRef<HTMLDivElement | null>(null);
 
   const abortInFlight = useCallback(() => {
     if (abortControllerRef.current) {
@@ -102,6 +107,13 @@ export function AiAssistantDrawer({
     };
   }, [abortInFlight]);
 
+  useEffect(() => {
+    if (!open || !threadRef.current) {
+      return;
+    }
+    threadRef.current.scrollTop = threadRef.current.scrollHeight;
+  }, [open, messages.length, loading]);
+
   const submitQuestion = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
@@ -113,8 +125,12 @@ export function AiAssistantDrawer({
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      setQuestion('');
+      setMessages((prev) => [
+        ...prev,
+        { id: String(++msgSeqRef.current), role: 'user', text: trimmed },
+      ]);
       setLoading(true);
-      setErrorKey(null);
 
       try {
         const result = await askIslamicAssistant(trimmed, {
@@ -128,17 +144,30 @@ export function AiAssistantDrawer({
         if (controller.signal.aborted || abortControllerRef.current !== controller) {
           return;
         }
-        setResponse(result);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: String(++msgSeqRef.current),
+            role: 'assistant',
+            text: result.answer,
+            citations: result.citations,
+          },
+        ]);
       } catch (err) {
         if (controller.signal.aborted || abortControllerRef.current !== controller) {
           return;
         }
-        setResponse(null);
-        setErrorKey(
-          err instanceof AiAssistantError
-            ? AI_ERROR_KEYS[err.code]
-            : 'aiErrorGeneric',
-        );
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: String(++msgSeqRef.current),
+            role: 'error',
+            errorKey:
+              err instanceof AiAssistantError
+                ? AI_ERROR_KEYS[err.code]
+                : 'aiErrorGeneric',
+          },
+        ]);
       } finally {
         if (!controller.signal.aborted && abortControllerRef.current === controller) {
           abortControllerRef.current = null;
@@ -155,9 +184,15 @@ export function AiAssistantDrawer({
   };
 
   const handleQuickPrompt = (promptText: string) => {
-    setQuestion(promptText);
     void submitQuestion(promptText);
   };
+
+  const handleClearChat = useCallback(() => {
+    abortInFlight();
+    setLoading(false);
+    setMessages([]);
+    setQuestion('');
+  }, [abortInFlight]);
 
   const handleOpenCitation = (citation: AiCitation) => {
     handleClose();
@@ -207,6 +242,15 @@ export function AiAssistantDrawer({
 
           <div className="tafsir-drawer-header-actions">
             <span className="status-badge">{activeModelLabel}</span>
+            {keyConfigured && messages.length > 0 && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={handleClearChat}
+              >
+                {t(prefs.lang, 'aiClearChatCta')}
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary tafsir-drawer-close"
@@ -218,7 +262,7 @@ export function AiAssistantDrawer({
           </div>
         </div>
 
-        <div className="tafsir-drawer-body ai-drawer-body">
+        <div ref={threadRef} className="ai-chat-thread">
           <p className="ai-disclaimer">{t(prefs.lang, 'aiDisclaimer')}</p>
 
           {!keyConfigured ? (
@@ -236,97 +280,117 @@ export function AiAssistantDrawer({
             </div>
           ) : (
             <>
-              <div className="ai-quick-prompts">
-                {QUICK_PROMPT_KEYS.map((promptKey) => {
-                  const promptText = t(prefs.lang, promptKey);
-                  return (
-                    <button
-                      key={promptKey}
-                      type="button"
-                      className="ai-prompt-chip"
-                      disabled={loading}
-                      onClick={() => handleQuickPrompt(promptText)}
-                    >
-                      {promptText}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <form className="ai-form" onSubmit={handleFormSubmit}>
-                <textarea
-                  className="ai-textarea"
-                  rows={3}
-                  value={question}
-                  placeholder={t(prefs.lang, 'aiQuestionPlaceholder')}
-                  aria-label={t(prefs.lang, 'aiQuestionAria')}
-                  onChange={(event) => setQuestion(event.target.value)}
-                />
-                <div className="ai-form-actions">
-                  <button
-                    type="submit"
-                    className="btn-primary"
-                    disabled={loading || question.trim().length === 0}
-                  >
-                    {t(prefs.lang, 'aiAskCta')}
-                  </button>
+              {messages.length === 0 && (
+                <div className="ai-quick-prompts">
+                  {QUICK_PROMPT_KEYS.map((promptKey) => {
+                    const promptText = t(prefs.lang, promptKey);
+                    return (
+                      <button
+                        key={promptKey}
+                        type="button"
+                        className="ai-prompt-chip"
+                        disabled={loading}
+                        onClick={() => handleQuickPrompt(promptText)}
+                      >
+                        {promptText}
+                      </button>
+                    );
+                  })}
                 </div>
-              </form>
+              )}
+
+              {messages.map((msg) => {
+                if (msg.role === 'user') {
+                  return (
+                    <div key={msg.id} className="ai-msg ai-msg-user">
+                      <p className="ai-msg-user-text">{msg.text}</p>
+                    </div>
+                  );
+                }
+
+                if (msg.role === 'error') {
+                  return (
+                    <div key={msg.id} className="quran-error-box" role="alert">
+                      <p>{t(prefs.lang, msg.errorKey)}</p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div key={msg.id} className="ai-msg ai-msg-assistant">
+                    <div className="ai-answer-card">
+                      <p className="ai-answer-text">{msg.text}</p>
+
+                      {msg.citations.length > 0 && (
+                        <div className="ai-citations-section">
+                          <h3 className="ai-citations-heading">
+                            {t(prefs.lang, 'aiCitationsHeading')}
+                          </h3>
+                          <ul className="ai-citations-list">
+                            {msg.citations.map((citation) => (
+                              <li
+                                key={getCitationKey(citation)}
+                                className="ai-citation-card"
+                              >
+                                <div className="ai-citation-info">
+                                  <span className="ai-citation-label">
+                                    {citation.label}
+                                  </span>
+                                  {citation.quote && (
+                                    <p className="ai-citation-quote">
+                                      {citation.quote}
+                                    </p>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => handleOpenCitation(citation)}
+                                >
+                                  {t(prefs.lang, 'aiOpenCitation')}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
 
               {loading && (
                 <p className="quran-status-message" role="status">
                   {t(prefs.lang, 'aiThinking')}
                 </p>
               )}
-
-              {!loading && errorKey && (
-                <div className="quran-error-box" role="alert">
-                  <p>{t(prefs.lang, errorKey)}</p>
-                </div>
-              )}
-
-              {!loading && response && (
-                <div className="ai-answer-card">
-                  <p className="ai-answer-text">{response.answer}</p>
-
-                  {response.citations.length > 0 && (
-                    <div className="ai-citations-section">
-                      <h3 className="ai-citations-heading">
-                        {t(prefs.lang, 'aiCitationsHeading')}
-                      </h3>
-                      <ul className="ai-citations-list">
-                        {response.citations.map((citation) => (
-                          <li
-                            key={getCitationKey(citation)}
-                            className="ai-citation-card"
-                          >
-                            <div className="ai-citation-info">
-                              <span className="ai-citation-label">
-                                {citation.label}
-                              </span>
-                              {citation.quote && (
-                                <p className="ai-citation-quote">
-                                  {citation.quote}
-                                </p>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => handleOpenCitation(citation)}
-                            >
-                              {t(prefs.lang, 'aiOpenCitation')}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
             </>
           )}
         </div>
+
+        {keyConfigured && (
+          <div className="ai-composer">
+            <form className="ai-form" onSubmit={handleFormSubmit}>
+              <textarea
+                className="ai-textarea"
+                rows={2}
+                value={question}
+                placeholder={t(prefs.lang, 'aiQuestionPlaceholder')}
+                aria-label={t(prefs.lang, 'aiQuestionAria')}
+                onChange={(event) => setQuestion(event.target.value)}
+              />
+              <div className="ai-form-actions">
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={loading || question.trim().length === 0}
+                >
+                  {t(prefs.lang, 'aiAskCta')}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     </div>
   );

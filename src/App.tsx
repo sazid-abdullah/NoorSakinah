@@ -445,12 +445,16 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     }
     return true;
   });
+  const [introLogoReady, setIntroLogoReady] = useState<boolean>(false);
+  const introLogoRef = useRef<HTMLImageElement | null>(null);
   const [settlingTab, setSettlingTab] = useState<TabId | null>(null);
   const [premountNeighbors, setPremountNeighbors] = useState<boolean>(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const settleTimerRef = useRef<number | null>(null);
   const scrollSettleTimerRef = useRef<number | null>(null);
   const programmaticScrollRef = useRef<boolean>(false);
+  const programmaticTimerRef = useRef<number | null>(null);
+  const targetTabIndexRef = useRef<number | null>(null);
   const currentTabRef = useRef<TabId>(route.tab);
   const swipeLocked =
     aiOpen || tafsirTarget !== null || pendingBackup !== null || showLaunchIntro;
@@ -470,9 +474,8 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     setSettlingTab(fromTab);
     settleTimerRef.current = window.setTimeout(() => {
       setSettlingTab(null);
-      programmaticScrollRef.current = false;
       settleTimerRef.current = null;
-    }, 300);
+    }, 450);
   }, []);
 
   useEffect(() => {
@@ -484,6 +487,10 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       if (scrollSettleTimerRef.current !== null) {
         window.clearTimeout(scrollSettleTimerRef.current);
         scrollSettleTimerRef.current = null;
+      }
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = null;
       }
     };
   }, []);
@@ -514,13 +521,45 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     } catch {
       // Ignore sessionStorage access errors
     }
+    let active = true;
+    let fallbackTimer: number | null = null;
+    const markReady = () => {
+      if (!active) {
+        return;
+      }
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      setIntroLogoReady(true);
+    };
+    const img = introLogoRef.current;
+    if (typeof img?.decode === 'function') {
+      fallbackTimer = window.setTimeout(markReady, 400);
+      img.decode().then(markReady, markReady);
+    } else {
+      markReady();
+    }
+    return () => {
+      active = false;
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
+  }, [showLaunchIntro]);
+
+  useEffect(() => {
+    if (!showLaunchIntro || !introLogoReady) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       setShowLaunchIntro(false);
     }, 2350);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [showLaunchIntro]);
+  }, [showLaunchIntro, introLogoReady]);
 
   const activeTab = route.tab;
   const activeTabIndex = Math.max(0, VALID_TABS.indexOf(activeTab));
@@ -737,22 +776,73 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     [applyRoute],
   );
 
-  const syncScrollToTab = useCallback((index: number, behavior: ScrollBehavior) => {
+  const finishProgrammaticScroll = useCallback(() => {
+    if (programmaticTimerRef.current !== null) {
+      window.clearTimeout(programmaticTimerRef.current);
+      programmaticTimerRef.current = null;
+    }
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    const targetIdx = targetTabIndexRef.current;
+    programmaticScrollRef.current = false;
+    targetTabIndexRef.current = null;
     const viewport = viewportRef.current;
-    if (!viewport || viewport.clientWidth <= 0) {
-      return;
+    if (viewport) {
+      delete viewport.dataset.programmaticScroll;
+      if (viewport.clientWidth > 0 && targetIdx !== null) {
+        const expectedLeft = targetIdx * viewport.clientWidth;
+        if (Math.abs(viewport.scrollLeft - expectedLeft) > 1) {
+          viewport.scrollLeft = expectedLeft;
+        }
+      }
     }
-    const left = index * viewport.clientWidth;
-    if (Math.abs(viewport.scrollLeft - left) <= 1) {
-      return;
-    }
-    programmaticScrollRef.current = true;
-    if (typeof viewport.scrollTo === 'function') {
-      viewport.scrollTo({ left, behavior });
-    } else {
-      viewport.scrollLeft = left;
-    }
+    setSettlingTab(null);
   }, []);
+
+  const syncScrollToTab = useCallback(
+    (index: number, behavior: ScrollBehavior) => {
+      const viewport = viewportRef.current;
+      if (!viewport || viewport.clientWidth <= 0) {
+        return;
+      }
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
+      }
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = null;
+      }
+      const left = index * viewport.clientWidth;
+      if (Math.abs(viewport.scrollLeft - left) <= 1) {
+        delete viewport.dataset.programmaticScroll;
+        programmaticScrollRef.current = false;
+        targetTabIndexRef.current = null;
+        return;
+      }
+      programmaticScrollRef.current = true;
+      targetTabIndexRef.current = index;
+      if (behavior === 'smooth') {
+        viewport.dataset.programmaticScroll = 'true';
+        if (typeof viewport.scrollTo === 'function') {
+          viewport.scrollTo({ left, behavior });
+        } else {
+          viewport.scrollLeft = left;
+        }
+        programmaticTimerRef.current = window.setTimeout(finishProgrammaticScroll, 450);
+      } else {
+        if (typeof viewport.scrollTo === 'function') {
+          viewport.scrollTo({ left, behavior: 'auto' });
+        } else {
+          viewport.scrollLeft = left;
+        }
+        finishProgrammaticScroll();
+      }
+    },
+    [finishProgrammaticScroll],
+  );
 
   useEffect(() => {
     const behavior: ScrollBehavior =
@@ -771,12 +861,16 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       window.clearTimeout(settleTimerRef.current);
       settleTimerRef.current = null;
     }
-    const wasProgrammatic = programmaticScrollRef.current;
-    programmaticScrollRef.current = false;
+    if (programmaticScrollRef.current) {
+      setPremountNeighbors(false);
+      finishProgrammaticScroll();
+      return;
+    }
+
     setPremountNeighbors(false);
     setSettlingTab(null);
 
-    if (wasProgrammatic || swipeLocked) {
+    if (swipeLocked) {
       return;
     }
 
@@ -792,9 +886,22 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     if (snappedTab !== currentTabRef.current) {
       navigateToTab(snappedTab, { skipSettle: true });
     }
-  }, [navigateToTab, swipeLocked]);
+  }, [finishProgrammaticScroll, navigateToTab, swipeLocked]);
 
   const handleViewportScroll = useCallback(() => {
+    if (programmaticScrollRef.current) {
+      const viewport = viewportRef.current;
+      const targetIdx = targetTabIndexRef.current;
+      if (
+        viewport &&
+        targetIdx !== null &&
+        viewport.clientWidth > 0 &&
+        Math.abs(viewport.scrollLeft - targetIdx * viewport.clientWidth) <= 2
+      ) {
+        finishProgrammaticScroll();
+      }
+      return;
+    }
     if (scrollSettleTimerRef.current !== null) {
       window.clearTimeout(scrollSettleTimerRef.current);
     }
@@ -802,7 +909,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       scrollSettleTimerRef.current = null;
       handleViewportScrollSettled();
     }, 140);
-  }, [handleViewportScrollSettled]);
+  }, [finishProgrammaticScroll, handleViewportScrollSettled]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -819,7 +926,17 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
     if (swipeLocked) {
       return;
     }
-    programmaticScrollRef.current = false;
+    if (programmaticScrollRef.current) {
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = null;
+      }
+      programmaticScrollRef.current = false;
+      targetTabIndexRef.current = null;
+      if (viewportRef.current) {
+        delete viewportRef.current.dataset.programmaticScroll;
+      }
+    }
     setPremountNeighbors(true);
   }, [swipeLocked]);
 
@@ -1246,6 +1363,7 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
       {showLaunchIntro && (
         <div
           className="launch-intro"
+          data-ready={introLogoReady ? 'true' : 'false'}
           aria-hidden="true"
           role="presentation"
           onAnimationEnd={(event) => {
@@ -1257,11 +1375,15 @@ export function App({ fetchImpl, notificationBridge, now }: AppProps = {}) {
           <div className="launch-intro-emblem">
             <span className="launch-intro-halo" />
             <img
+              ref={introLogoRef}
               className="launch-intro-logo"
               src="./logo.png"
               alt=""
               width={96}
               height={96}
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
             />
           </div>
         </div>
