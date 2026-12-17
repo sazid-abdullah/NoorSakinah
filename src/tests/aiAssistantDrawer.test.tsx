@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AiAssistantDrawer } from '../components/AiAssistantDrawer';
 import { t } from '../i18n/translations';
@@ -7,6 +7,12 @@ import {
   AI_PREFS_STORAGE_KEY,
   type AiPrefs,
 } from '../services/aiAssistant';
+import {
+  clearAllAiChatThreads,
+  closeAiChatDb,
+  saveAiChatThread,
+  serializeAiChatExport,
+} from '../services/aiChatHistory';
 import { clearAllPacks } from '../services/offlineDb';
 import {
   AudioPlayerProvider,
@@ -81,6 +87,13 @@ describe('AiAssistantDrawer', () => {
     window.localStorage.clear();
     window.location.hash = '';
     await clearAllPacks();
+    await clearAllAiChatThreads();
+    closeAiChatDb();
+  });
+
+  afterEach(async () => {
+    await clearAllAiChatThreads();
+    closeAiChatDb();
   });
 
   it('renders nothing when open is false', () => {
@@ -785,5 +798,234 @@ describe('AiAssistantDrawer', () => {
       apiKey: '',
       model: 'gemini-3.5-flash-lite',
     });
+  });
+
+  it('auto-saves conversations to IndexedDB, starts a New chat, and restores saved threads from History', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      answer: 'Surah Al-Asr reminds us of faith and patience.',
+                      citations: [
+                        {
+                          kind: 'quran',
+                          surah: 103,
+                          ayah: 1,
+                          label: 'Surah Al-Asr (103:1)',
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+
+    renderDrawer({ fetchImpl: fetchMock as unknown as typeof fetch });
+
+    const textarea = screen.getByRole('textbox', {
+      name: 'Ask Islamic study question',
+    });
+    fireEvent.change(textarea, { target: { value: 'Explain Surah Al-Asr briefly' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Surah Al-Asr reminds us of faith and patience.'),
+      ).toBeTruthy();
+    });
+
+    // Click New chat -> clears active view while keeping saved thread in IndexedDB
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(screen.queryByText('Explain Surah Al-Asr briefly')).toBeNull();
+    expect(document.querySelector('.ai-quick-prompts')).toBeTruthy();
+
+    // Open History -> saved chat appears; clicking it restores the full conversation
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(screen.queryByRole('textbox', { name: 'Ask Islamic study question' })).toBeNull();
+
+    await waitFor(() => {
+      expect(screen.getByText('Explain Surah Al-Asr briefly')).toBeTruthy();
+    });
+    expect(screen.getByText(/Saved chats: 1/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Explain Surah Al-Asr briefly/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Surah Al-Asr reminds us of faith and patience.'),
+      ).toBeTruthy();
+    });
+    expect(screen.getByText('Surah Al-Asr (103:1)')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Ask Islamic study question' })).toBeTruthy();
+  });
+
+  it('deletes a single thread and requires inline confirmation for Clear all', async () => {
+    await saveAiChatThread({
+      id: 'chat_hist_1',
+      title: 'Thread One',
+      createdAt: 1000,
+      updatedAt: 2000,
+      messages: [
+        { id: '1', role: 'user', text: 'Question one' },
+        { id: '2', role: 'assistant', text: 'Answer one', citations: [] },
+      ],
+    });
+    await saveAiChatThread({
+      id: 'chat_hist_2',
+      title: 'Thread Two',
+      createdAt: 3000,
+      updatedAt: 4000,
+      messages: [
+        { id: '1', role: 'user', text: 'Question two' },
+        { id: '2', role: 'assistant', text: 'Answer two', citations: [] },
+      ],
+    });
+
+    renderDrawer();
+
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await waitFor(() => {
+      expect(screen.getByText('Thread One')).toBeTruthy();
+      expect(screen.getByText('Thread Two')).toBeTruthy();
+    });
+
+    // Delete Thread One
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Thread One' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Thread One')).toBeNull();
+    });
+    expect(screen.getByText('Thread Two')).toBeTruthy();
+
+    // Clear all -> Cancel preserves Thread Two, Confirm deletes all
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(
+      screen.getByText('Delete all saved AI chats from this device?'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.queryByText('Delete all saved AI chats from this device?'),
+    ).toBeNull();
+    expect(screen.getByText('Thread Two')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'No saved chats yet. Your conversations will appear here automatically.',
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('validates Paste JSON import, imports valid chats, and exports JSON without leaking API key', async () => {
+    const secretKey = 'AIza-secret-test-key-never-export';
+    renderDrawer({ aiPrefs: { apiKey: secretKey, model: 'gemini-2.5-flash' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Saved chats: 0/)).toBeTruthy();
+    });
+
+    // Open Paste JSON and submit invalid JSON -> shows localized error alert
+    fireEvent.click(screen.getByRole('button', { name: 'Paste JSON' }));
+    const pasteBox = screen.getByRole('textbox', {
+      name: 'Paste exported AI chat JSON here...',
+    });
+    fireEvent.change(pasteBox, { target: { value: '{not valid json' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    expect(screen.getByRole('alert').textContent).toContain('Invalid JSON format.');
+
+    // Submit valid exported payload -> imports into History
+    const validExport = serializeAiChatExport([
+      {
+        id: 'chat_imported_1',
+        title: 'Imported Tawakkul Study',
+        createdAt: 1000,
+        updatedAt: 5000,
+        messages: [
+          { id: '1', role: 'user', text: 'What is Tawakkul?' },
+          {
+            id: '2',
+            role: 'assistant',
+            text: 'Trusting in Allah while taking lawful means.',
+            citations: [],
+          },
+        ],
+      },
+    ]);
+    fireEvent.change(pasteBox, { target: { value: validExport } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Imported Tawakkul Study')).toBeTruthy();
+    });
+    expect(screen.getByRole('status').textContent).toContain('Chat history imported.');
+
+    // Export JSON -> captures Blob payload and confirms API key is absent
+    let capturedBlob: Blob | null = null;
+    const origCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const origRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((blob: Blob) => {
+        capturedBlob = blob;
+        return 'blob:mock-ai-export';
+      }),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(),
+    });
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toContain(
+          'Chat history exported.',
+        );
+      });
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(capturedBlob).toBeTruthy();
+      const exportedText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(capturedBlob!);
+      });
+      expect(exportedText).toContain('Imported Tawakkul Study');
+      expect(exportedText).not.toContain(secretKey);
+    } finally {
+      clickSpy.mockRestore();
+      if (origCreateObjectURL) {
+        Object.defineProperty(URL, 'createObjectURL', origCreateObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'createObjectURL');
+      }
+      if (origRevokeObjectURL) {
+        Object.defineProperty(URL, 'revokeObjectURL', origRevokeObjectURL);
+      } else {
+        Reflect.deleteProperty(URL, 'revokeObjectURL');
+      }
+    }
   });
 });

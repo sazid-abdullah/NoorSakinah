@@ -2231,6 +2231,112 @@ a:focus-visible {
   background-color: var(--surface);
 }
 
+.ai-history-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ai-history-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ai-history-stats {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ai-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.ai-file-input-hidden {
+  display: none;
+}
+
+.ai-history-confirm,
+.ai-history-paste-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--gold);
+}
+
+.ai-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.ai-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.ai-history-item[data-active="true"] {
+  border-color: var(--teal);
+  background-color: var(--teal-soft);
+}
+
+.ai-history-item-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: none;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+}
+
+.ai-history-item-title {
+  width: 100%;
+  font-size: 0.925rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-history-item-meta {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 .ai-disclaimer {
   margin: 0;
   padding: 0.65rem 0.85rem;
